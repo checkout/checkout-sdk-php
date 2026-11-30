@@ -4,6 +4,7 @@ namespace Checkout;
 
 use DateInterval;
 use DateTime;
+use Psr\Http\Message\ResponseInterface;
 
 class OAuthSdkCredentials implements SdkCredentialsInterface
 {
@@ -127,6 +128,10 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         } catch (\Throwable $e) {
             throw new CheckoutException(self::tokenFailureMessage($e));
         }
+        $status = CheckoutUtils::statusOf($response);
+        if ($status !== 200) {
+            throw new CheckoutAuthorizationException(self::tokenStatusMessage($status ?? 0, $response));
+        }
         if (!self::isValidTokenResponse($body)) {
             throw CheckoutAuthorizationException::invalidAccessTokenResponse();
         }
@@ -152,6 +157,21 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         if ($status === null) {
             return "OAuth token request failed: " . CheckoutUtils::describeFailure($failure);
         }
+        return self::tokenStatusMessage($status, $response);
+    }
+
+    /**
+     * @param int $status the status of a token response other than 200 (0 when it cannot be read)
+     * @param ResponseInterface|null $response the token response, read with the CheckoutUtils
+     *     helpers, which return null instead of throwing
+     * @return string the status and, when the server sent one, the standard OAuth error code of
+     *     the response. No other text of the response is copied.
+     */
+    private static function tokenStatusMessage(
+        int $status,
+        #[\SensitiveParameter]
+        ?ResponseInterface $response
+    ): string {
         $message = "OAuth token request failed with status " . $status;
         $body = json_decode((string)CheckoutUtils::bodyOf($response), true);
         $error = is_array($body) ? ($body["error"] ?? null) : null;

@@ -8,6 +8,18 @@ use Psr\Log\LoggerInterface;
 
 abstract class AbstractCheckoutSdkBuilder
 {
+    /**
+     * Seconds the HTTP client created by the SDK waits to connect to the server.
+     * Guzzle's stream handler (no cURL extension) ignores it.
+     */
+    const DEFAULT_CONNECT_TIMEOUT_SECONDS = 10;
+
+    /**
+     * Seconds the HTTP client created by the SDK waits for a whole request, connection
+     * included, before it fails.
+     * With Guzzle's stream handler (no cURL extension) it bounds each read instead.
+     */
+    const DEFAULT_TIMEOUT_SECONDS = 60;
 
     protected $environment;
     protected $environmentSubdomain;
@@ -17,7 +29,10 @@ abstract class AbstractCheckoutSdkBuilder
     public function __construct()
     {
         $this->environment = Environment::sandbox();
-        $this->httpClientBuilder = new DefaultHttpClientBuilder([]);
+        $this->httpClientBuilder = new DefaultHttpClientBuilder([
+            'connect_timeout' => self::DEFAULT_CONNECT_TIMEOUT_SECONDS,
+            'timeout' => self::DEFAULT_TIMEOUT_SECONDS,
+        ]);
         $this->setDefaultLogger();
     }
 
@@ -42,6 +57,10 @@ abstract class AbstractCheckoutSdkBuilder
     }
 
     /**
+     * Replaces the HTTP client the SDK creates. The client returned by the given builder is
+     * used as is: the SDK default timeouts are not applied to it, so set connect_timeout and
+     * timeout on it yourself.
+     *
      * @param HttpClientBuilderInterface $httpClientBuilder
      * @return $this
      */

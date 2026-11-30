@@ -133,7 +133,8 @@ class CustomCaHttpClientBuilder implements HttpClientBuilderInterface
 {
     public function getClient()
     {
-        return new Client(['verify' => '/path/to/ca-bundle.pem']);
+        // A client you pass gets no default timeouts, so set them too (see HTTP timeouts below).
+        return new Client(['verify' => '/path/to/ca-bundle.pem', 'connect_timeout' => 10, 'timeout' => 60]);
     }
 }
 
@@ -146,6 +147,26 @@ $checkoutApi = CheckoutSdk::builder()->staticKeys()
 ```
 
 A `cURL error 60` means PHP cannot find a CA bundle that trusts the API certificate; fix the CA configuration rather than turning verification off.
+
+### HTTP timeouts
+
+The HTTP client the SDK creates waits up to 10 seconds to connect (`connect_timeout`) and up to 60 seconds for the whole request (`timeout`), sending and receiving the body included, so a large upload or report download on a slow connection needs a client with a longer `timeout`. These bounds hold with Guzzle's cURL handler, which Guzzle uses when the PHP cURL extension is installed; without it, Guzzle's stream handler ignores `connect_timeout` and applies `timeout` to each read instead of the whole request. An API request that exceeds either bound throws a `CheckoutApiException`. With OAuth, a token request that exceeds them throws a `CheckoutException`, both the first one, sent while the SDK is built, and a renewal requested before an API request.
+
+A client passed with `httpClientBuilder()` is used as is and does not get these defaults, so set the bounds you need on it:
+
+```php
+use Checkout\DefaultHttpClientBuilder;
+
+$checkoutApi = CheckoutSdk::builder()->staticKeys()
+                    ->secretKey("secret_key")
+                    ->environment(Environment::sandbox())
+                    ->environmentSubdomain("subdomain")
+                    ->httpClientBuilder(new DefaultHttpClientBuilder([
+                        'connect_timeout' => 5,
+                        'timeout' => 30,
+                    ]))
+                    ->build();
+```
 
 ## Exception handling
 

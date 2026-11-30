@@ -5,6 +5,7 @@ namespace Checkout;
 use DateInterval;
 use DateTime;
 use GuzzleHttp\Exception\RequestException;
+use Psr\Http\Message\ResponseInterface;
 
 class OAuthSdkCredentials implements SdkCredentialsInterface
 {
@@ -127,6 +128,9 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         } catch (\Throwable $e) {
             throw new CheckoutException(self::tokenFailureMessage($e));
         }
+        if ($response->getStatusCode() !== 200) {
+            throw new CheckoutAuthorizationException(self::tokenStatusMessage($response));
+        }
         $body = json_decode((string)$response->getBody(), true);
         if (!self::isValidTokenResponse($body)) {
             throw CheckoutAuthorizationException::invalidAccessTokenResponse();
@@ -147,16 +151,25 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
     private static function tokenFailureMessage(\Throwable $failure)
     {
         if ($failure instanceof RequestException && $failure->getResponse() !== null) {
-            $response = $failure->getResponse();
-            $message = "OAuth token request failed with status " . $response->getStatusCode();
-            $body = json_decode((string)$response->getBody(), true);
-            $error = is_array($body) ? ($body["error"] ?? null) : null;
-            if (is_string($error) && in_array($error, self::OAUTH_ERROR_CODES, true)) {
-                $message .= " (" . $error . ")";
-            }
-            return $message;
+            return self::tokenStatusMessage($failure->getResponse());
         }
         return "OAuth token request failed: " . CheckoutUtils::describeFailure($failure);
+    }
+
+    /**
+     * @param ResponseInterface $response token response with a status other than 200
+     * @return string the status and, when the server sent one, the standard OAuth error code of
+     *     the response. No other text of the response is copied.
+     */
+    private static function tokenStatusMessage(ResponseInterface $response)
+    {
+        $message = "OAuth token request failed with status " . $response->getStatusCode();
+        $body = json_decode((string)$response->getBody(), true);
+        $error = is_array($body) ? ($body["error"] ?? null) : null;
+        if (is_string($error) && in_array($error, self::OAUTH_ERROR_CODES, true)) {
+            $message .= " (" . $error . ")";
+        }
+        return $message;
     }
 
     /**

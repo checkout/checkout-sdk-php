@@ -111,6 +111,10 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         } catch (Exception $e) {
             throw new CheckoutException($e->getMessage());
         }
+        $statusCode = $response->getStatusCode();
+        if ($statusCode !== 200) {
+            throw CheckoutAuthorizationException::tokenRequestFailed($statusCode);
+        }
         $body = json_decode((string)$response->getBody(), true);
         if (!self::isValidTokenResponse($body)) {
             throw CheckoutAuthorizationException::invalidAccessTokenResponse();

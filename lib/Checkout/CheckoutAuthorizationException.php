@@ -47,6 +47,15 @@ class CheckoutAuthorizationException extends CheckoutException
     }
 
     /**
+     * @param int $statusCode HTTP status code of the token response
+     * @return CheckoutAuthorizationException
+     */
+    public static function tokenRequestFailed($statusCode)
+    {
+        return new CheckoutAuthorizationException("OAuth token request failed with status " . $statusCode);
+    }
+
+    /**
      * @param $keyType
      * @return CheckoutAuthorizationException
      */

@@ -133,6 +133,12 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         } catch (\Throwable $e) {
             throw new CheckoutException(self::tokenFailureMessage($e));
         }
+        // Read with the helper, which gives null instead of throwing: the status is not read inside
+        // the try, and psr/http-message 1.0 does not type it.
+        $statusCode = CheckoutUtils::statusOf($response);
+        if ($statusCode !== 200) {
+            throw CheckoutAuthorizationException::tokenRequestFailed($statusCode === null ? 0 : $statusCode);
+        }
         if (!self::isValidTokenResponse($body)) {
             throw CheckoutAuthorizationException::invalidAccessTokenResponse();
         }

@@ -4,7 +4,6 @@ namespace Checkout;
 
 use Checkout\Common\AbstractQueryFilter;
 use Checkout\Files\FileRequest;
-use Exception;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Stream;
 use GuzzleHttp\Psr7\Response;
@@ -17,8 +16,15 @@ class ApiClient
     private $logger;
     private $baseUri;
 
-    public function __construct(CheckoutConfiguration $configuration, ?string $baseUri = null)
-    {
+    /**
+     * @param CheckoutConfiguration $configuration
+     * @param string|null $baseUri base URI of the API; the environment's base URI when null
+     */
+    public function __construct(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration,
+        ?string $baseUri = null
+    ) {
         $this->configuration = $configuration;
         $this->client = $configuration->getHttpClientBuilder()->getClient();
         $this->jsonSerializer = new JsonSerializer();
@@ -35,8 +41,12 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function get(string $path, SdkAuthorization $authorization, $headers = null): array
-    {
+    public function get(
+        string $path,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization,
+        $headers = null
+    ): array {
         return $this->invoke("GET", $path, null, $authorization, null, $headers);
     }
 
@@ -51,7 +61,9 @@ class ApiClient
      */
     public function post(
         string $path,
+        #[\SensitiveParameter]
         $requestBody,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $idempotencyKey = null,
         $headers = null
@@ -67,8 +79,14 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function put(string $path, $requestBody, SdkAuthorization $authorization, $headers = null): array
-    {
+    public function put(
+        string $path,
+        #[\SensitiveParameter]
+        $requestBody,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization,
+        $headers = null
+    ): array {
         return $this->invoke("PUT", $path, $requestBody, $authorization, null, $headers);
     }
 
@@ -80,8 +98,14 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function patch(string $path, $requestBody, SdkAuthorization $authorization, $headers = null): array
-    {
+    public function patch(
+        string $path,
+        #[\SensitiveParameter]
+        $requestBody,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization,
+        $headers = null
+    ): array {
         return $this->invoke("PATCH", $path, $requestBody, $authorization, null, $headers);
     }
 
@@ -91,8 +115,11 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function delete(string $path, SdkAuthorization $authorization): array
-    {
+    public function delete(
+        string $path,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization
+    ): array {
         return $this->invoke("DELETE", $path, null, $authorization);
     }
 
@@ -113,6 +140,7 @@ class ApiClient
     public function query(
         string $path,
         ?AbstractQueryFilter $requestBody,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         $headers = null
     ): array {
@@ -136,6 +164,7 @@ class ApiClient
     public function submitFile(
         string $path,
         FileRequest $fileRequest,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization
     ): array {
         return $this->submit($path, $fileRequest, $authorization, "file");
@@ -151,6 +180,7 @@ class ApiClient
     public function submitFileFilesApi(
         string $path,
         FileRequest $fileRequest,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization
     ): array {
         return $this->submit($path, $fileRequest, $authorization, "path");
@@ -167,6 +197,7 @@ class ApiClient
     private function submit(
         string $path,
         FileRequest $fileRequest,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         string $multipart
     ): array {
@@ -197,29 +228,31 @@ class ApiClient
                 ]
             ]);
             return $this->getResponseContents($response);
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $this->logger->error($path . " error: " . $e->getMessage());
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException($e);
+            throw new CheckoutApiException(get_class($e) . ": " . $e->getMessage());
         }
     }
 
     /**
      * @param string $method
      * @param string $path
-     * @param mixed $body
+     * @param mixed $requestBody
      * @param SdkAuthorization $authorization
      * @param string|null $idempotencyKey
      * @param mixed $headers
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure, with the failure's class and message
      */
     private function invoke(
         string $method,
         string $path,
+        #[\SensitiveParameter]
         $requestBody,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $idempotencyKey = null,
         $headers = null
@@ -257,12 +290,12 @@ class ApiClient
                 "headers" => $requestHeaders
             ]);
             return $this->getResponseContents($response);
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             $this->logger->error($path . " error: " . $e->getMessage());
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException($e);
+            throw new CheckoutApiException(get_class($e) . ": " . $e->getMessage());
         }
     }
 
@@ -280,6 +313,7 @@ class ApiClient
      * @throws CheckoutAuthorizationException
      */
     private function getHeaders(
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $contentType,
         ?string $idempotencyKey,
@@ -344,8 +378,10 @@ class ApiClient
      * @param mixed $requestBody
      * @return bool
      */
-    private function isMultipartFormData($requestBody): bool
-    {
+    private function isMultipartFormData(
+        #[\SensitiveParameter]
+        $requestBody
+    ): bool {
         // Check if it's an array with multipart structure (name, contents, filename)
         if (is_array($requestBody)) {
             foreach ($requestBody as $item) {
@@ -362,8 +398,10 @@ class ApiClient
      * @param mixed $requestBody
      * @return bool
      */
-    private function isFormUrlEncodedContent($requestBody): bool
-    {
+    private function isFormUrlEncodedContent(
+        #[\SensitiveParameter]
+        $requestBody
+    ): bool {
         // Check if it's a string that looks like URL encoded form data (key=value&key2=value2)
         if (is_string($requestBody)) {
             return preg_match('/^[^=]+=[^&]*(&[^=]+=[^&]*)*$/', $requestBody) === 1;

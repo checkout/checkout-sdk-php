@@ -4,7 +4,6 @@ namespace Checkout;
 
 use DateInterval;
 use DateTime;
-use Exception;
 
 class OAuthSdkCredentials implements SdkCredentialsInterface
 {
@@ -24,14 +23,16 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
 
     /**
      * @param HttpClientBuilderInterface $httpClientBuilder
-     * @param $clientId
-     * @param $clientSecret
-     * @param $authorizationUri
+     * @param string $clientId
+     * @param string $clientSecret
+     * @param string $authorizationUri
      * @param array $scopes
      */
     public function __construct(
+        #[\SensitiveParameter]
         HttpClientBuilderInterface $httpClientBuilder,
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret,
         $authorizationUri,
         array                      $scopes
@@ -45,17 +46,19 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
 
     /**
      * @param HttpClientBuilderInterface $httpClientBuilder
-     * @param $clientId
-     * @param $clientSecret
-     * @param $authorizationUri
+     * @param string $clientId
+     * @param string $clientSecret
+     * @param string $authorizationUri
      * @param array $scopes
      * @return OAuthSdkCredentials
      * @throws CheckoutAuthorizationException
      * @throws CheckoutException
      */
     public static function init(
+        #[\SensitiveParameter]
         HttpClientBuilderInterface $httpClientBuilder,
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret,
         $authorizationUri,
         array                      $scopes
@@ -108,7 +111,7 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
                     "scope" => implode(" ", $this->scopes)
                 ]
             ]);
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             throw new CheckoutException($e->getMessage());
         }
         $body = json_decode((string)$response->getBody(), true);

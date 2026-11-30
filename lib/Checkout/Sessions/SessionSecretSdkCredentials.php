@@ -11,8 +11,13 @@ final class SessionSecretSdkCredentials implements SdkCredentialsInterface
 {
     public $secret;
 
-    public function __construct($secret)
-    {
+    /**
+     * @param string $secret the session secret
+     */
+    public function __construct(
+        #[\SensitiveParameter]
+        $secret
+    ) {
         $this->secret = $secret;
     }
 

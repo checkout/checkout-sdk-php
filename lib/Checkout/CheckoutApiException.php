@@ -19,8 +19,10 @@ class CheckoutApiException extends CheckoutException
      * @param RequestException $requestException
      * @return CheckoutApiException
      */
-    public static function from(RequestException $requestException)
-    {
+    public static function from(
+        #[\SensitiveParameter]
+        RequestException $requestException
+    ) {
         $response = $requestException->getResponse();
 
         $ex = new CheckoutApiException(sprintf(

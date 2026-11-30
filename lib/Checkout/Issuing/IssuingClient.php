@@ -1015,8 +1015,10 @@ class IssuingClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestCardholderAccessToken(CardholderAccessTokenRequest $cardholderAccessTokenRequest) : array
-    {
+    public function requestCardholderAccessToken(
+        #[\SensitiveParameter]
+        CardholderAccessTokenRequest $cardholderAccessTokenRequest
+    ) : array {
         $formData = $this->createFormUrlEncodedContent($cardholderAccessTokenRequest);
         
         return $this->apiClient->post(

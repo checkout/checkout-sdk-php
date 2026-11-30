@@ -74,11 +74,13 @@ abstract class Client
     /**
      * Convert request object to form-urlencoded string
      *
-     * @param $request
+     * @param object $request request whose public properties become the form fields
      * @return string
      */
-    protected function createFormUrlEncodedContent($request)
-    {
+    protected function createFormUrlEncodedContent(
+        #[\SensitiveParameter]
+        $request
+    ) {
         $data = [];
         
         // Convert object properties to snake_case form data

@@ -234,11 +234,11 @@ class ApiClient
             ]);
             return $this->getResponseContents($response);
         } catch (\Throwable $e) {
-            $this->logger->error($path . " error: " . $e->getMessage());
+            $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($e));
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException(get_class($e) . ": " . $e->getMessage());
+            throw new CheckoutApiException(CheckoutUtils::describeFailure($e));
         }
     }
 
@@ -250,7 +250,8 @@ class ApiClient
      * @param string|null $idempotencyKey
      * @param mixed $headers
      * @return array
-     * @throws CheckoutApiException for any failure, with the failure's class and message
+     * @throws CheckoutApiException for any failure: with the status and the error details of an HTTP
+     *     response, otherwise with a description of the failure (CheckoutUtils::describeFailure)
      */
     private function invoke(
         string $method,
@@ -297,11 +298,11 @@ class ApiClient
             ]);
             return $this->getResponseContents($response);
         } catch (\Throwable $e) {
-            $this->logger->error($path . " error: " . $e->getMessage());
+            $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($e));
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException(get_class($e) . ": " . $e->getMessage());
+            throw new CheckoutApiException(CheckoutUtils::describeFailure($e));
         }
     }
 

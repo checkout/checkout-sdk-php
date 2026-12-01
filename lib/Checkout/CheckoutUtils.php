@@ -3,6 +3,7 @@
 namespace Checkout;
 
 use DateTime;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Response;
 
 class CheckoutUtils
@@ -94,5 +95,49 @@ class CheckoutUtils
             $http_response->getHeaders(),
             $http_response->getProtocolVersion()
         );
+    }
+
+    /**
+     * Describes a failure for an SDK error message or log line without copying text the SDK does
+     * not control. For internal use by the SDK.
+     *
+     * @internal
+     * @param \Throwable $failure
+     * @return string the class and message of an SDK exception created by code under lib/Checkout;
+     *     for any other failure, its class with the HTTP status or the transport error number when
+     *     there is one
+     */
+    public static function describeFailure(
+        #[\SensitiveParameter]
+        \Throwable $failure
+    ): string {
+        $class = get_class($failure);
+        // An anonymous class name holds a NUL byte followed by the file that declares it.
+        $nul = strpos($class, "\0");
+        if ($nul !== false) {
+            $class = substr($class, 0, $nul);
+        }
+        // Only messages the SDK wrote: an SDK exception created by code under lib/Checkout (PHP records
+        // the file where the exception is created, not where it is thrown). __DIR__ is lib/Checkout,
+        // so this helper stays in that directory. SDK factory methods repeat no caller text.
+        if ($failure instanceof CheckoutException && strpos($failure->getFile(), __DIR__ . DIRECTORY_SEPARATOR) === 0) {
+            return $class . ": " . $failure->getMessage();
+        }
+        if ($failure instanceof RequestException && $failure->getResponse() !== null) {
+            return $class . " (status " . $failure->getResponse()->getStatusCode() . ")";
+        }
+        // Transfer errors of the HTTP client carry the transport error number in their context.
+        if (method_exists($failure, "getHandlerContext")) {
+            try {
+                $context = $failure->getHandlerContext();
+            } catch (\Throwable $unreadable) {
+                $context = null;
+            }
+            $errno = is_array($context) ? ($context["errno"] ?? null) : null;
+            if (is_int($errno)) {
+                return $class . " (cURL error " . $errno . ")";
+            }
+        }
+        return $class;
     }
 }

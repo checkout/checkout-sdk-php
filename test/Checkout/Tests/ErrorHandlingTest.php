@@ -5,6 +5,8 @@ namespace Checkout\Tests;
 use Checkout\ApiClient;
 use Checkout\CheckoutApiException;
 use Checkout\CheckoutArgumentException;
+use Checkout\CheckoutAuthorizationException;
+use Checkout\AuthorizationType;
 use Checkout\CheckoutConfiguration;
 use Checkout\CheckoutException;
 use Checkout\CheckoutSdk;
@@ -109,7 +111,14 @@ class ErrorHandlingTest extends MockeryTestCase
         $token = self::ACCESS_TOKEN;
         return [
             "status 401" => [new Response(401, [], '{"error":"invalid_client"}')],
+            "status 400 non-JSON body" => [self::errorPage(400)],
+            "status 403 error page" => [self::errorPage(403, "<html>", "</html>")],
             "unreachable" => [new ConnectException("Connection refused", new Request("POST", "https://x"))],
+            "failure with a long message" => [self::failingHandler("plain")],
+            "SDK exception type from the HTTP stack" => [self::failingHandler("sdk")],
+            "SDK exception factory from the HTTP stack" => [self::failingHandler("sdk factory")],
+            "failure with an unusual context" => [self::failingHandler("object context")],
+            "failure whose context cannot be read" => [self::failingHandler("failing context")],
             "error in the HTTP client" => [self::errorInTheHttpClient()],
             "JSON null" => [new Response(200, [], "null")],
             "not JSON" => [new Response(200, [], "<html>" . $token . "</html>")],
@@ -639,8 +648,102 @@ class ErrorHandlingTest extends MockeryTestCase
             $sessions->getSessionDetails("sid_123", self::SESSION_SECRET);
             $this->fail("expected an exception");
         } catch (CheckoutApiException $e) {
-            $this->assertSame("GuzzleHttp\\Exception\\ConnectException: Connection refused", $e->getMessage());
+            $this->assertSame("GuzzleHttp\\Exception\\ConnectException", $e->getMessage());
         }
+    }
+
+    /**
+     * @test
+     */
+    public function transportFailureMessageKeepsTheTransportErrorNumber()
+    {
+        $sessions = $this->staticKeysApi([
+            function (RequestInterface $request) {
+                throw new ConnectException("Could not resolve host", $request, null, ["errno" => 6]);
+            }
+        ])->getSessionsClient();
+
+        try {
+            $sessions->getSessionDetails("sid_123", self::SESSION_SECRET);
+            $this->fail("expected an exception");
+        } catch (CheckoutApiException $e) {
+            $this->assertSame("GuzzleHttp\\Exception\\ConnectException (cURL error 6)", $e->getMessage());
+        }
+    }
+
+    /**
+     * @test
+     */
+    public function failureOfAnAnonymousClassIsNamedWithoutItsFile()
+    {
+        $sessions = $this->staticKeysApi([
+            function () {
+                throw new class ("failed") extends \RuntimeException {
+                };
+            }
+        ])->getSessionsClient();
+
+        try {
+            $sessions->getSessionDetails("sid_123", self::SESSION_SECRET);
+            $this->fail("expected an exception");
+        } catch (CheckoutApiException $e) {
+            $this->assertSame("RuntimeException@anonymous", $e->getMessage());
+        }
+    }
+
+    /**
+     * @test
+     */
+    public function authorizationTypeErrorNamesOnlyKnownTypes()
+    {
+        $this->assertSame(
+            "Operation requires oauth authorization type",
+            CheckoutAuthorizationException::invalidAuthorization(AuthorizationType::$oAuth)->getMessage()
+        );
+        $this->assertSame(
+            "Operation requires a supported authorization type",
+            CheckoutAuthorizationException::invalidAuthorization("Bearer " . self::SECRET_KEY)->getMessage()
+        );
+    }
+
+    /**
+     * @test
+     * @dataProvider tokenFailureMessages
+     */
+    public function oauthTokenFailureMessageNamesTheStatusAndTheStandardErrorCode($response, string $expected)
+    {
+        $builder = CheckoutSdk::builder()->oAuth()
+            ->useLegacyDomain()
+            ->clientCredentials(self::CLIENT_ID, self::CLIENT_SECRET)
+            ->environment(Environment::sandbox())
+            ->httpClientBuilder($this->httpClient([$response]))
+            ->logger($this->logger());
+
+        try {
+            $builder->build();
+            $this->fail("expected an exception");
+        } catch (CheckoutException $e) {
+            $this->assertSame($expected, $e->getMessage());
+        }
+    }
+
+    public static function tokenFailureMessages()
+    {
+        return [
+            "standard error code" => [
+                new Response(400, [], '{"error":"invalid_client"}'),
+                "OAuth token request failed with status 400 (invalid_client)",
+            ],
+            "other error value" => [
+                new Response(400, [], '{"error":"zqcsecret-0123456789abcdef"}'),
+                "OAuth token request failed with status 400",
+            ],
+            "no JSON" => [new Response(503, [], "unavailable"), "OAuth token request failed with status 503"],
+            "unreachable" => [
+                new ConnectException("Connection refused", new Request("POST", "https://x"), null, ["errno" => 7]),
+                "OAuth token request failed: GuzzleHttp\\Exception\\ConnectException (cURL error 7)",
+            ],
+        ];
     }
 
     /**
@@ -687,6 +790,27 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\Payments\\PartnerCustomerRiskData",
             "Checkout\\Payments\\Contexts\\PaymentContextsPartnerCustomerRiskData",
             "Checkout\\Accounts\\UpdatePaymentInstrumentRequest",
+            "Checkout\\Issuing\\Cards\\Create\\CardLifetime",
+            "Checkout\\Accounts\\EntityRequirementUpdateRequest",
+            "Checkout\\ComplianceRequests\\Entities\\ComplianceRespondedField",
+        ];
+        // Payment data (card security codes, PINs, one-time codes): left as they are on purpose,
+        // the hardening covers credentials. Listed so that a new class is classified, not missed.
+        $paymentData = [
+            "Checkout\\NetworkTokens\\Entities\\CardSource",
+            "Checkout\\Payments\\Previous\\Source\\RequestCardSource",
+            "Checkout\\Payments\\Previous\\Source\\RequestDLocalSource",
+            "Checkout\\Payments\\Previous\\Source\\RequestIdSource",
+            "Checkout\\Payments\\Previous\\Source\\RequestNetworkTokenSource",
+            "Checkout\\Payments\\Request\\Source\\RequestCardSource",
+            "Checkout\\Payments\\Request\\Source\\RequestIdSource",
+            "Checkout\\Payments\\Request\\Source\\RequestNetworkTokenSource",
+            "Checkout\\Payments\\Setups\\Common\\PaymentMethods\\Card\\CardDetails",
+            "Checkout\\Payments\\Setups\\Common\\PaymentMethods\\CardPresent\\CardPresent",
+            "Checkout\\Risk\\Source\\IdSourcePrism",
+            "Checkout\\Tokens\\CardTokenRequest",
+            "Checkout\\Tokens\\CvvTokenData",
+            "Checkout\\Tokens\\PinTokenData",
         ];
         // Configuration objects, in the methods that build the HTTP client.
         $configurationTypes = ["Checkout\\CheckoutConfiguration", "Checkout\\HttpClientBuilderInterface"];
@@ -699,6 +823,7 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\ApiClient::isFormUrlEncodedContent" => ["requestBody"],
             "Checkout\\ApiClient::isMultipartFormData" => ["requestBody"],
             "Checkout\\Client::createFormUrlEncodedContent" => ["request"],
+            "Checkout\\CheckoutUtils::describeFailure" => ["failure"],
             "Checkout\\ApiClient::get" => ["headers"],
             "Checkout\\ApiClient::post" => ["requestBody", "headers"],
             "Checkout\\ApiClient::put" => ["requestBody", "headers"],
@@ -763,12 +888,14 @@ class ErrorHandlingTest extends MockeryTestCase
         $uncovered = [];
         foreach ($this->libraryClasses() as $class) {
             $secretFields = array_filter($class->getProperties(\ReflectionProperty::IS_PUBLIC), function ($property) {
-                return preg_match(
-                    '/^(password|security_pair|client_secret|secret|secret_key|encryption_key|signature|key|headers|raw)$/',
+                return !$property->isStatic() && preg_match(
+                    '/^(password|security_pair|client_secret|secret|secret_key|encryption_key|signature|key|headers|raw'
+                    . '|value|pin|cvv)$/',
                     $property->getName()
                 ) === 1;
             });
-            if (empty($secretFields) || in_array($class->getName(), array_merge($nested, $notCredentials), true)) {
+            $listed = array_merge($nested, $notCredentials, $paymentData);
+            if (empty($secretFields) || in_array($class->getName(), $listed, true)) {
                 continue;
             }
             $covered = false;
@@ -865,9 +992,64 @@ class ErrorHandlingTest extends MockeryTestCase
     {
         return [
             "status 401" => [new Response(401, [], "")],
+            "status 400 error page" => [self::errorPage(400, "<html>", "</html>")],
+            "failure with a long message" => [self::failingHandler("plain")],
+            "SDK exception type from the HTTP stack" => [self::failingHandler("sdk")],
+            "SDK exception factory from the HTTP stack" => [self::failingHandler("sdk factory")],
+            "failure with an unusual context" => [self::failingHandler("object context")],
+            "failure whose context cannot be read" => [self::failingHandler("failing context")],
             "unreachable" => [new ConnectException("Connection refused", new Request("GET", "https://x"))],
             "error in the HTTP client" => [self::errorInTheHttpClient()],
         ];
+    }
+
+    /**
+     * @return callable a handler that answers with a non-JSON page made of the request headers and
+     *     body
+     */
+    private static function errorPage(int $status, string $before = "", string $after = "")
+    {
+        return function (RequestInterface $request) use ($status, $before, $after) {
+            $page = $before . (string)$request->getBody() . " " . json_encode($request->getHeaders()) . $after;
+            return new Response($status, ["Content-Type" => "text/html"], $page);
+        };
+    }
+
+    /**
+     * @param string $kind "plain" (a RuntimeException), "sdk" (a CheckoutException subclass), "sdk
+     *     factory" (an SDK exception built by an SDK factory method),
+     *     "object context" or "failing context" (a failure whose handler context is not an array or
+     *     cannot be read)
+     * @return callable a handler that fails with a message made of the request headers and body
+     */
+    private static function failingHandler(string $kind)
+    {
+        return function (RequestInterface $request) use ($kind) {
+            $message = "failed " . json_encode($request->getHeaders()) . " " . (string)$request->getBody();
+            switch ($kind) {
+                case "sdk":
+                    throw new class ($message) extends CheckoutException {
+                    };
+                case "sdk factory":
+                    throw CheckoutAuthorizationException::invalidAuthorization($message);
+                case "object context":
+                    throw new class ($message) extends \RuntimeException {
+                        public function getHandlerContext()
+                        {
+                            return new \stdClass();
+                        }
+                    };
+                case "failing context":
+                    throw new class ($message) extends \RuntimeException {
+                        public function getHandlerContext()
+                        {
+                            throw new \LogicException("no context");
+                        }
+                    };
+                default:
+                    throw new \RuntimeException($message);
+            }
+        };
     }
 
     /**

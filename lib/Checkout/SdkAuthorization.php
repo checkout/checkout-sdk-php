@@ -38,6 +38,12 @@ final class SdkAuthorization
                 $header = is_array($this->credential)
                     ? array_map([self::class, "asText"], $this->credential)
                     : self::asText($this->credential);
+                // A string or a non-empty list of strings; anything else is refused here rather
+                // than handed to the HTTP client.
+                $values = is_array($header) ? $header : [$header];
+                if ($values === [] || count(array_filter($values, "is_string")) !== count($values)) {
+                    throw new CheckoutAuthorizationException("Invalid authorization credential");
+                }
                 break;
             case PlatformType::$default:
             case PlatformType::$default_oauth:
@@ -49,16 +55,6 @@ final class SdkAuthorization
                 break;
             default:
                 throw new CheckoutAuthorizationException("Invalid platform type");
-        }
-        // A header value is a string or a non-empty list of strings; anything else is refused
-        // here rather than handed to the HTTP client.
-        if ($header === []) {
-            throw new CheckoutAuthorizationException("Invalid authorization credential");
-        }
-        foreach (is_array($header) ? $header : [$header] as $value) {
-            if (!is_string($value)) {
-                throw new CheckoutAuthorizationException("Invalid authorization credential");
-            }
         }
         return $header;
     }

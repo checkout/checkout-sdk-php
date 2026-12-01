@@ -57,6 +57,7 @@ class WebhooksClient extends Client
      * @throws CheckoutApiException
      */
     public function registerWebhook(
+        #[\SensitiveParameter]
         WebhookRequest $webhookRequest,
         ?string $idempotencyKey = null
     ): array {
@@ -77,6 +78,7 @@ class WebhooksClient extends Client
      */
     public function updateWebhook(
         string $webhookId,
+        #[\SensitiveParameter]
         WebhookRequest $webhookRequest
     ): array {
         return $this->apiClient->put(
@@ -95,6 +97,7 @@ class WebhooksClient extends Client
      */
     public function patchWebhook(
         string $webhookId,
+        #[\SensitiveParameter]
         WebhookRequest $webhookRequest
     ): array {
         return $this->apiClient->patch(

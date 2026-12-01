@@ -24,14 +24,14 @@ final class SdkAuthorization
     }
 
     /**
-     * @return string|string[] the Authorization header value: the credential's text, after the Bearer prefix
-     *     on the default and OAuth platforms
-     * @throws CheckoutAuthorizationException when the platform type is unknown or the credential
-     *     cannot be sent as a header value; the message names no value
+     * @return string|string[] the Authorization header value: the credential's text, after the
+     *     Bearer prefix on the default and OAuth platforms
+     * @throws CheckoutAuthorizationException when the platform type is unknown or the credential is
+     *     not text; the message names no value
      */
     public function getAuthorizationHeader()
     {
-        // Each value is read once, and the header is built from the text that is checked.
+        // Each value is read once; ApiClient::getHeaders checks the text built here.
         switch ($this->platformType) {
             case PlatformType::$previous:
             case PlatformType::$custom:
@@ -42,7 +42,10 @@ final class SdkAuthorization
             case PlatformType::$default:
             case PlatformType::$default_oauth:
                 $text = self::asText($this->credential);
-                $header = is_string($text) ? self::BEARER . $text : $text;
+                if (!is_string($text)) {
+                    throw new CheckoutAuthorizationException("Invalid authorization credential");
+                }
+                $header = self::BEARER . $text;
                 break;
             default:
                 throw new CheckoutAuthorizationException("Invalid platform type");
@@ -53,8 +56,7 @@ final class SdkAuthorization
             throw new CheckoutAuthorizationException("Invalid authorization credential");
         }
         foreach (is_array($header) ? $header : [$header] as $value) {
-            // Anything but a clean "no match" (a PCRE error returns false) is refused.
-            if (!is_string($value) || preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $value) !== 0) {
+            if (!is_string($value)) {
                 throw new CheckoutAuthorizationException("Invalid authorization credential");
             }
         }

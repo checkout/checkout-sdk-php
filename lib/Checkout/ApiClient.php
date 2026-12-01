@@ -45,6 +45,7 @@ class ApiClient
         string $path,
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
+        #[\SensitiveParameter]
         $headers = null
     ): array {
         return $this->invoke("GET", $path, null, $authorization, null, $headers);
@@ -66,6 +67,7 @@ class ApiClient
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $idempotencyKey = null,
+        #[\SensitiveParameter]
         $headers = null
     ): array {
         return $this->invoke("POST", $path, $requestBody, $authorization, $idempotencyKey, $headers);
@@ -85,6 +87,7 @@ class ApiClient
         $requestBody,
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
+        #[\SensitiveParameter]
         $headers = null
     ): array {
         return $this->invoke("PUT", $path, $requestBody, $authorization, null, $headers);
@@ -104,6 +107,7 @@ class ApiClient
         $requestBody,
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
+        #[\SensitiveParameter]
         $headers = null
     ): array {
         return $this->invoke("PATCH", $path, $requestBody, $authorization, null, $headers);
@@ -142,6 +146,7 @@ class ApiClient
         ?AbstractQueryFilter $requestBody,
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
+        #[\SensitiveParameter]
         $headers = null
     ): array {
         $this->logger->info("GET " . $path);
@@ -255,6 +260,7 @@ class ApiClient
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $idempotencyKey = null,
+        #[\SensitiveParameter]
         $headers = null
     ): array {
         try {
@@ -310,13 +316,16 @@ class ApiClient
      * @param string|null $idempotencyKey
      * @param mixed $customHeaders
      * @return array
-     * @throws CheckoutAuthorizationException
+     * @throws CheckoutAuthorizationException when the authorization value cannot be sent
+     * @throws CheckoutArgumentException when a header value holds a control character other than tab;
+     *     the message names no value
      */
     private function getHeaders(
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $contentType,
         ?string $idempotencyKey,
+        #[\SensitiveParameter]
         $customHeaders = null
     ): array {
         $headers = [
@@ -358,6 +367,15 @@ class ApiClient
             }
         }
 
+        // Every header value, Authorization included, is checked here once. Anything but a clean
+        // "no match" (a PCRE error returns false) is refused.
+        foreach ($headers as $value) {
+            foreach (is_array($value) ? $value : [$value] as $item) {
+                if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string)$item) !== 0) {
+                    throw new CheckoutArgumentException("Invalid header value");
+                }
+            }
+        }
         return $headers;
     }
 

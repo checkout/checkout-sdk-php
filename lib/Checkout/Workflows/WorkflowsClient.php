@@ -44,8 +44,10 @@ class WorkflowsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createWorkflow(CreateWorkflowRequest $createWorkflowRequest)
-    {
+    public function createWorkflow(
+        #[\SensitiveParameter]
+        CreateWorkflowRequest $createWorkflowRequest
+    ) {
         return $this->apiClient->post(self::WORKFLOWS_PATH, $createWorkflowRequest, $this->sdkAuthorization());
     }
 
@@ -84,8 +86,11 @@ class WorkflowsClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function updateWorkflow($workflowId, UpdateWorkflowRequest $updateWorkflowRequest)
-    {
+    public function updateWorkflow(
+        $workflowId,
+        #[\SensitiveParameter]
+        UpdateWorkflowRequest $updateWorkflowRequest
+    ) {
         return $this->apiClient->patch(
             $this->buildPath(self::WORKFLOWS_PATH, $this->encodePathSegment($workflowId)),
             $updateWorkflowRequest,
@@ -100,8 +105,11 @@ class WorkflowsClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function addWorkflowAction($workflowId, WorkflowActionRequest $workflowActionRequest)
-    {
+    public function addWorkflowAction(
+        $workflowId,
+        #[\SensitiveParameter]
+        WorkflowActionRequest $workflowActionRequest
+    ) {
         return $this->apiClient->post(
             $this->buildPath(self::WORKFLOWS_PATH, $this->encodePathSegment($workflowId), self::ACTIONS_PATH),
             $workflowActionRequest,
@@ -117,8 +125,12 @@ class WorkflowsClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function updateWorkflowAction($workflowId, $actionId, WorkflowActionRequest $workflowActionRequest)
-    {
+    public function updateWorkflowAction(
+        $workflowId,
+        $actionId,
+        #[\SensitiveParameter]
+        WorkflowActionRequest $workflowActionRequest
+    ) {
         return $this->apiClient->put(
             $this->buildPath(
                 self::WORKFLOWS_PATH,

@@ -16,11 +16,21 @@ use Checkout\Forward\Requests\ForwardRequest;
 use Checkout\Forward\Requests\UpdateSecretRequest;
 use Checkout\HttpClientBuilderInterface;
 use Checkout\Issuing\CardholderAccessTokens\CardholderAccessTokenRequest;
+use Checkout\Issuing\Cards\Enrollment\PasswordThreeDSEnrollmentRequest;
+use Checkout\Issuing\Cards\Enrollment\SecurityPair;
+use Checkout\Issuing\Cards\Enrollment\UpdateThreeDSEnrollmentRequest;
+use Checkout\Issuing\Cards\Update\CardUpdateHeaders;
+use Checkout\Issuing\Cards\Update\UpdateCardRequest;
 use Checkout\PlatformType;
 use Checkout\SdkAuthorization;
 use Checkout\SdkCredentialsInterface;
 use Checkout\Sessions\Channel\BrowserSession;
 use Checkout\Sessions\ThreeDsMethodCompletionRequest;
+use Checkout\Webhooks\Previous\WebhookRequest;
+use Checkout\Workflows\Actions\WebhookSignature;
+use Checkout\Workflows\Actions\WebhookWorkflowActionRequest;
+use Checkout\Workflows\CreateWorkflowRequest;
+use Checkout\Workflows\UpdateWorkflowRequest;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
@@ -38,9 +48,9 @@ use ReflectionParameter;
 use Throwable;
 
 /**
- * Errors and log lines of the SDK carry no credential.
+ * Errors and log lines of the SDK stay clean.
  */
-class CredentialHandlingTest extends MockeryTestCase
+class ErrorHandlingTest extends MockeryTestCase
 {
     const CLIENT_ID = "ack_zqclientidzqclientidzqcl";
     const CLIENT_SECRET = "zqcsecret-0123456789abcdef";
@@ -50,14 +60,18 @@ class CredentialHandlingTest extends MockeryTestCase
     const SESSION_SECRET = "sek_zqsess0123456789abcdef";
     const CARDHOLDER_SECRET = "zqcard-0123456789abcdef";
     const FORWARD_SECRET = "zqfwd-0123456789abcdef";
+    const ENROLLMENT_SECRET = "zqpw-0123456789abcdef";
+    const SIGNING_KEY = "zqsig-0123456789abcdef";
+    const ENCRYPTION_KEY = "zqenc-0123456789abcdef";
     const INVALID_DEFAULT_KEY = "sk_sbox_zqbadzqbadzqbadzqbadzqbadzq";
     const INVALID_PREVIOUS_KEY = "sk_test_zqbad000-0000-0000-0000-000000000000";
 
     /**
-     * Every credential above contains one of these within its first 15 characters, the length PHP
-     * keeps of a string argument in getTraceAsString().
+     * Markers searched for in every rendering of an error, one per value above.
      */
-    const TAGS = ["zqcsecret", "zqtoken", "zqskey", "zqprev", "zqsess", "zqcard", "zqfwd", "zqbad"];
+    const TAGS = [
+        "zqcsecret", "zqtoken", "zqskey", "zqprev", "zqsess", "zqcard", "zqfwd", "zqpw", "zqsig", "zqenc", "zqbad",
+    ];
 
     /**
      * @var TestHandler
@@ -76,7 +90,7 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider tokenFailures
      */
-    public function oauthTokenFailuresCarryNoCredential($response)
+    public function oauthTokenFailuresLeaveErrorsClean($response)
     {
         $builder = CheckoutSdk::builder()->oAuth()
             ->useLegacyDomain()
@@ -85,7 +99,7 @@ class CredentialHandlingTest extends MockeryTestCase
             ->httpClientBuilder($this->httpClient([$response]))
             ->logger($this->logger());
 
-        $this->assertNoCredential(function () use ($builder) {
+        $this->assertErrorsClean(function () use ($builder) {
             $builder->build();
         }, CheckoutException::class);
     }
@@ -111,7 +125,7 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider apiFailures
      */
-    public function requestFailuresWithOAuthCarryNoCredential($response)
+    public function requestFailuresWithOAuthLeaveErrorsClean($response)
     {
         $api = CheckoutSdk::builder()->oAuth()
             ->useLegacyDomain()
@@ -124,7 +138,7 @@ class CredentialHandlingTest extends MockeryTestCase
             ->logger($this->logger())
             ->build();
 
-        $this->assertNoCredential(function () use ($api) {
+        $this->assertErrorsClean(function () use ($api) {
             $api->getCustomersClient()->get("cus_123");
         }, CheckoutApiException::class);
     }
@@ -133,11 +147,11 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider apiFailures
      */
-    public function requestFailuresWithSecretKeyCarryNoCredential($response)
+    public function requestFailuresWithStaticKeysLeaveErrorsClean($response)
     {
         $api = $this->staticKeysApi([$response]);
 
-        $this->assertNoCredential(function () use ($api) {
+        $this->assertErrorsClean(function () use ($api) {
             $api->getCustomersClient()->get("cus_123");
         }, CheckoutApiException::class);
     }
@@ -146,7 +160,7 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider apiFailures
      */
-    public function requestFailuresWithPreviousSecretKeyCarryNoCredential($response)
+    public function requestFailuresWithPreviousKeysLeaveErrorsClean($response)
     {
         $api = CheckoutSdk::builder()->previous()->staticKeys()
             ->secretKey(self::PREVIOUS_SECRET_KEY)
@@ -155,7 +169,7 @@ class CredentialHandlingTest extends MockeryTestCase
             ->logger($this->logger())
             ->build();
 
-        $this->assertNoCredential(function () use ($api) {
+        $this->assertErrorsClean(function () use ($api) {
             $api->getCustomersClient()->get("cus_123");
         }, CheckoutApiException::class);
     }
@@ -164,11 +178,11 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider sessionRequestFailures
      */
-    public function sessionRequestFailuresCarryNoCredential(string $method, $response)
+    public function sessionRequestFailuresLeaveErrorsClean(string $method, $response)
     {
         $sessions = $this->staticKeysApi([$response])->getSessionsClient();
 
-        $this->assertNoCredential(function () use ($sessions, $method) {
+        $this->assertErrorsClean(function () use ($sessions, $method) {
             self::callSessions($sessions, $method);
         }, CheckoutApiException::class);
     }
@@ -186,28 +200,28 @@ class CredentialHandlingTest extends MockeryTestCase
     }
 
     /**
-     * Each session secret shape ends in an error (refused before sending, or the API answers 401)
+     * Each session value shape ends in an error (refused before sending, or the API answers 401)
      * that carries no part of it.
      *
      * @test
-     * @dataProvider sessionSecretShapes
+     * @dataProvider sessionValueShapes
      */
-    public function sessionSecretsOfAnyShapeLeaveNoCredentialInErrors(string $case)
+    public function sessionValuesOfAnyShapeLeaveErrorsClean(string $case)
     {
-        $secret = self::sessionSecrets()[$case];
+        $secret = self::sessionValues()[$case];
         $sessions = $this->staticKeysApi([new Response(401, [], "")])->getSessionsClient();
 
-        $this->assertNoCredential(function () use ($sessions, $secret) {
+        $this->assertErrorsClean(function () use ($sessions, $secret) {
             $sessions->getSessionDetails("sid_123", $secret);
         }, CheckoutApiException::class);
     }
 
-    public static function sessionSecretShapes()
+    public static function sessionValueShapes()
     {
-        return self::caseNames(self::sessionSecrets());
+        return self::caseNames(self::sessionValues());
     }
 
-    private static function sessionSecrets()
+    private static function sessionValues()
     {
         $value = self::SESSION_SECRET;
         return [
@@ -232,7 +246,7 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider apiFailures
      */
-    public function cardholderTokenRequestFailuresCarryNoCredential($response)
+    public function cardholderTokenRequestFailuresLeaveErrorsClean($response)
     {
         $issuing = $this->staticKeysApi([$response])->getIssuingClient();
         $request = new CardholderAccessTokenRequest();
@@ -241,7 +255,7 @@ class CredentialHandlingTest extends MockeryTestCase
         $request->client_secret = self::CARDHOLDER_SECRET;
         $request->cardholder_id = "crh_123";
 
-        $this->assertNoCredential(function () use ($issuing, $request) {
+        $this->assertErrorsClean(function () use ($issuing, $request) {
             $issuing->requestCardholderAccessToken($request);
         }, CheckoutApiException::class);
     }
@@ -249,14 +263,14 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * @test
      */
-    public function cardholderTokenRequestThatCannotBeEncodedCarriesNoCredential()
+    public function cardholderTokenRequestThatCannotBeEncodedLeavesErrorsClean()
     {
         $issuing = $this->staticKeysApi([new Response(200, [], "{}")])->getIssuingClient();
         $request = new CardholderAccessTokenRequest();
         $request->client_secret = self::CARDHOLDER_SECRET;
         $request->single_use = new \stdClass();
 
-        $this->assertNoCredential(function () use ($issuing, $request) {
+        $this->assertErrorsClean(function () use ($issuing, $request) {
             $issuing->requestCardholderAccessToken($request);
         }, \Error::class);
     }
@@ -265,11 +279,11 @@ class CredentialHandlingTest extends MockeryTestCase
      * @test
      * @dataProvider forwardRequestFailures
      */
-    public function forwardRequestFailuresCarryNoCredential(string $method, $response)
+    public function forwardRequestFailuresLeaveErrorsClean(string $method, $response)
     {
         $forward = $this->staticKeysApi([$response])->getForwardClient();
 
-        $this->assertNoCredential(function () use ($forward, $method) {
+        $this->assertErrorsClean(function () use ($forward, $method) {
             self::callForward($forward, $method);
         }, CheckoutApiException::class);
     }
@@ -288,7 +302,7 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * @test
      */
-    public function forwardRequestThatCannotBeSerializedCarriesNoCredential()
+    public function forwardRequestThatCannotBeSerializedLeavesErrorsClean()
     {
         $forward = $this->staticKeysApi([new Response(200, [], "{}")])->getForwardClient();
         $request = new CreateSecretRequest();
@@ -301,16 +315,16 @@ class CredentialHandlingTest extends MockeryTestCase
             }
         };
 
-        $this->assertNoCredential(function () use ($forward, $request) {
+        $this->assertErrorsClean(function () use ($forward, $request) {
             $forward->createSecret($request);
         }, CheckoutApiException::class);
     }
 
     /**
      * @test
-     * @dataProvider invalidDefaultSecretKeys
+     * @dataProvider invalidDefaultKeys
      */
-    public function invalidSecretKeyErrorsCarryNoCredential(string $case)
+    public function invalidKeysLeaveErrorsClean(string $case)
     {
         $key = self::invalidKeys(self::INVALID_DEFAULT_KEY, self::INVALID_PREVIOUS_KEY)[$case];
         $builder = CheckoutSdk::builder()->staticKeys()
@@ -319,16 +333,16 @@ class CredentialHandlingTest extends MockeryTestCase
             ->environment(Environment::sandbox())
             ->logger($this->logger());
 
-        $this->assertNoCredential(function () use ($builder) {
+        $this->assertErrorsClean(function () use ($builder) {
             $builder->build();
         }, CheckoutArgumentException::class);
     }
 
     /**
      * @test
-     * @dataProvider invalidPreviousSecretKeys
+     * @dataProvider invalidPreviousKeys
      */
-    public function invalidPreviousSecretKeyErrorsCarryNoCredential(string $case)
+    public function invalidPreviousKeysLeaveErrorsClean(string $case)
     {
         $key = self::invalidKeys(self::INVALID_PREVIOUS_KEY, self::INVALID_DEFAULT_KEY)[$case];
         $builder = CheckoutSdk::builder()->previous()->staticKeys()
@@ -336,17 +350,17 @@ class CredentialHandlingTest extends MockeryTestCase
             ->environment(Environment::sandbox())
             ->logger($this->logger());
 
-        $this->assertNoCredential(function () use ($builder) {
+        $this->assertErrorsClean(function () use ($builder) {
             $builder->build();
         }, CheckoutArgumentException::class);
     }
 
-    public static function invalidDefaultSecretKeys()
+    public static function invalidDefaultKeys()
     {
         return self::caseNames(self::invalidKeys(self::INVALID_DEFAULT_KEY, self::INVALID_PREVIOUS_KEY));
     }
 
-    public static function invalidPreviousSecretKeys()
+    public static function invalidPreviousKeys()
     {
         return self::caseNames(self::invalidKeys(self::INVALID_PREVIOUS_KEY, self::INVALID_DEFAULT_KEY));
     }
@@ -370,11 +384,11 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * @test
      */
-    public function secretKeyRefusedWhenTheRequestIsBuiltLeavesNoCredentialInErrors()
+    public function keyRefusedWhenTheRequestIsBuiltLeavesErrorsClean()
     {
         $api = $this->staticKeysApi([new Response(200, [], "{}")], self::SECRET_KEY . "\n");
 
-        $this->assertNoCredential(function () use ($api) {
+        $this->assertErrorsClean(function () use ($api) {
             $api->getCustomersClient()->get("cus_123");
         }, CheckoutApiException::class);
     }
@@ -382,17 +396,17 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * @test
      */
-    public function stringableSecretKeyLeavesNoCredentialInErrors()
+    public function stringableKeyLeavesErrorsClean()
     {
         $key = new class {
             public function __toString()
             {
-                return CredentialHandlingTest::SECRET_KEY . "\n";
+                return ErrorHandlingTest::SECRET_KEY . "\n";
             }
         };
         $api = $this->staticKeysApi([new Response(200, [], "{}")], $key);
 
-        $this->assertNoCredential(function () use ($api) {
+        $this->assertErrorsClean(function () use ($api) {
             $api->getCustomersClient()->get("cus_123");
         }, CheckoutApiException::class);
     }
@@ -402,28 +416,28 @@ class CredentialHandlingTest extends MockeryTestCase
      *
      * @test
      */
-    public function headerIsBuiltFromTheCheckedCredentialText()
+    public function headerIsBuiltFromTheCheckedText()
     {
         $key = new class {
             private $reads = 0;
 
             public function __toString()
             {
-                return CredentialHandlingTest::SECRET_KEY . ($this->reads++ < 2 ? "" : "\r\nX: y");
+                return ErrorHandlingTest::SECRET_KEY . ($this->reads++ < 2 ? "" : "\r\nX: y");
             }
         };
         $api = $this->staticKeysApi([new Response(401, [], "")], $key);
 
-        $this->assertNoCredential(function () use ($api) {
+        $this->assertErrorsClean(function () use ($api) {
             $api->getCustomersClient()->get("cus_123");
         }, CheckoutApiException::class);
     }
 
     /**
      * @test
-     * @dataProvider credentialValuesThatCannotBeSent
+     * @dataProvider valuesThatCannotBeSent
      */
-    public function credentialValuesThatCannotBeSentLeaveNoCredentialInErrors(string $platform, string $case)
+    public function valuesThatCannotBeSentLeaveErrorsClean(string $platform, string $case)
     {
         $configuration = new CheckoutConfiguration(
             $this->createMock(SdkCredentialsInterface::class),
@@ -433,29 +447,29 @@ class CredentialHandlingTest extends MockeryTestCase
         );
         $apiClient = new ApiClient($configuration);
 
-        $this->assertNoCredential(function () use ($apiClient, $platform, $case) {
+        $this->assertErrorsClean(function () use ($apiClient, $platform, $case) {
             $apiClient->get(
                 "/customers/cus_123",
                 new SdkAuthorization(
                     PlatformType::$$platform,
-                    CredentialHandlingTest::credentialValues()[$case]
+                    ErrorHandlingTest::unsendableValues()[$case]
                 )
             );
         }, CheckoutApiException::class);
     }
 
-    public static function credentialValuesThatCannotBeSent()
+    public static function valuesThatCannotBeSent()
     {
         $cases = [];
         foreach (["default", "default_oauth", "previous", "custom"] as $platform) {
-            foreach (array_keys(self::credentialValues()) as $name) {
+            foreach (array_keys(self::unsendableValues()) as $name) {
                 $cases[$platform . ", " . $name] = [$platform, $name];
             }
         }
         return $cases;
     }
 
-    public static function credentialValues()
+    public static function unsendableValues()
     {
         return [
             "array with a line break" => [self::SESSION_SECRET . "\r\nX: y"],
@@ -466,8 +480,101 @@ class CredentialHandlingTest extends MockeryTestCase
 
     /**
      * @test
+     * @dataProvider requestsWithSensitiveFields
      */
-    public function buildFailureCarriesNoCredential()
+    public function requestsWithSensitiveFieldsLeaveErrorsClean(string $method, $response)
+    {
+        $this->assertErrorsClean(function () use ($method, $response) {
+            self::callWithSensitiveFields($this, $method, [$response]);
+        }, CheckoutApiException::class);
+    }
+
+    public static function requestsWithSensitiveFields()
+    {
+        $methods = [
+            "enrollThreeDS", "updateThreeDSEnrollment", "createWorkflow", "updateWorkflow", "addWorkflowAction",
+            "updateWorkflowAction", "registerWebhook", "updateWebhook", "patchWebhook",
+        ];
+        $cases = [];
+        foreach ($methods as $method) {
+            foreach (self::apiFailures() as $name => $response) {
+                $cases[$method . ", " . $name] = [$method, $response[0]];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * @test
+     * @dataProvider customHeaderValues
+     */
+    public function customHeaderValuesThatCannotBeSentLeaveErrorsClean(string $case)
+    {
+        $value = self::customHeaders()[$case];
+        $issuing = $this->staticKeysApi([new Response(200, [], "{}")])->getIssuingClient();
+        $headers = new CardUpdateHeaders();
+        $headers->encryption_key = $value;
+
+        $this->assertErrorsClean(function () use ($issuing, $headers) {
+            $issuing->updateCardDetails("crd_123", new UpdateCardRequest(), $headers);
+        }, CheckoutApiException::class);
+    }
+
+    public static function customHeaderValues()
+    {
+        return self::caseNames(self::customHeaders());
+    }
+
+    private static function customHeaders()
+    {
+        return [
+            "line feed" => self::ENCRYPTION_KEY . "\n",
+            "line break and space" => self::ENCRYPTION_KEY . "\r\n X: y",
+            "NUL" => self::ENCRYPTION_KEY . "\0",
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider valuesThatAreNotText
+     */
+    public function valuesThatAreNotTextAreRefusedBeforeTheRequest(string $platform, string $case)
+    {
+        $sent = [];
+        $configuration = new CheckoutConfiguration(
+            $this->createMock(SdkCredentialsInterface::class),
+            Environment::sandbox(),
+            $this->httpClient([function (RequestInterface $request) use (&$sent) {
+                $sent[] = $request;
+                return new Response(200, [], "{}");
+            }]),
+            $this->logger()
+        );
+        $apiClient = new ApiClient($configuration);
+        $credential = $case === "null" ? null : [self::SESSION_SECRET];
+
+        $this->assertErrorsClean(function () use ($apiClient, $platform, $credential) {
+            $apiClient->get("/customers/cus_123", new SdkAuthorization(PlatformType::$$platform, $credential));
+        }, CheckoutApiException::class);
+        $this->assertSame([], $sent, "a request was sent");
+    }
+
+    public static function valuesThatAreNotText()
+    {
+        return [
+            "default, clean array" => ["default", "clean array"],
+            "default, null" => ["default", "null"],
+            "default_oauth, clean array" => ["default_oauth", "clean array"],
+            "default_oauth, null" => ["default_oauth", "null"],
+            "previous, null" => ["previous", "null"],
+            "custom, null" => ["custom", "null"],
+        ];
+    }
+
+    /**
+     * @test
+     */
+    public function buildFailureLeavesErrorsClean()
     {
         $sdk = CheckoutSdk::builder()->staticKeys()
             ->useLegacyDomain()
@@ -476,7 +583,7 @@ class CredentialHandlingTest extends MockeryTestCase
             ->httpClientBuilder($this->failingHttpClientBuilder(0))
             ->logger($this->logger());
 
-        $this->assertNoCredential(function () use ($sdk) {
+        $this->assertErrorsClean(function () use ($sdk) {
             $sdk->build();
         }, \RuntimeException::class);
     }
@@ -484,7 +591,7 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * @test
      */
-    public function previousBuildFailureCarriesNoCredential()
+    public function previousBuildFailureLeavesErrorsClean()
     {
         $sdk = CheckoutSdk::builder()->previous()->staticKeys()
             ->secretKey(self::PREVIOUS_SECRET_KEY)
@@ -492,7 +599,7 @@ class CredentialHandlingTest extends MockeryTestCase
             ->httpClientBuilder($this->failingHttpClientBuilder(0))
             ->logger($this->logger());
 
-        $this->assertNoCredential(function () use ($sdk) {
+        $this->assertErrorsClean(function () use ($sdk) {
             $sdk->build();
         }, \RuntimeException::class);
     }
@@ -500,7 +607,7 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * @test
      */
-    public function oauthBuildFailureAfterTheTokenCarriesNoCredential()
+    public function oauthBuildFailureAfterTheTokenLeavesErrorsClean()
     {
         $sdk = CheckoutSdk::builder()->oAuth()
             ->useLegacyDomain()
@@ -511,7 +618,7 @@ class CredentialHandlingTest extends MockeryTestCase
             ]))
             ->logger($this->logger());
 
-        $this->assertNoCredential(function () use ($sdk) {
+        $this->assertErrorsClean(function () use ($sdk) {
             $sdk->build();
         }, \RuntimeException::class);
     }
@@ -537,12 +644,12 @@ class CredentialHandlingTest extends MockeryTestCase
     }
 
     /**
-     * Every SDK parameter that receives a credential, or an object that carries one, is marked
-     * SensitiveParameter. Reads the attribute by name, so it runs on every supported PHP version.
+     * Every parameter of the kinds listed below carries the attribute. Reads the attribute by
+     * name, so it runs on every supported PHP version.
      *
      * @test
      */
-    public function everyCredentialParameterIsMarkedSensitive()
+    public function everySensitiveParameterIsMarked()
     {
         $carrierTypes = [
             "Checkout\\SdkAuthorization",
@@ -553,8 +660,35 @@ class CredentialHandlingTest extends MockeryTestCase
             "Checkout\\Forward\\Requests\\CreateSecretRequest",
             "Checkout\\Forward\\Requests\\UpdateSecretRequest",
             "Checkout\\Forward\\Requests\\ForwardRequest",
+            "Checkout\\Issuing\\Cards\\Enrollment\\ThreeDSEnrollmentRequest",
+            "Checkout\\Issuing\\Cards\\Enrollment\\UpdateThreeDSEnrollmentRequest",
+            "Checkout\\Issuing\\Cards\\Update\\CardUpdateHeaders",
+            "Checkout\\AgenticCommerce\\Entities\\DelegatedPaymentHeaders",
+            "Checkout\\Workflows\\CreateWorkflowRequest",
+            "Checkout\\Workflows\\UpdateWorkflowRequest",
+            "Checkout\\Workflows\\Actions\\WorkflowActionRequest",
+            "Checkout\\Webhooks\\Previous\\WebhookRequest",
         ];
-        // Objects that reach the credentials, in the methods where building the HTTP client can throw.
+        // Classes that only travel inside one of the carriers above.
+        $nested = [
+            "Checkout\\Issuing\\Cards\\Enrollment\\SecurityPair",
+            "Checkout\\Workflows\\Actions\\WebhookSignature",
+            "Checkout\\Forward\\Requests\\DestinationRequest",
+            "Checkout\\Forward\\Entities\\Headers",
+            "Checkout\\Forward\\Entities\\Signatures\\DlocalParameters",
+        ];
+        // Classes whose field of the same name is not a credential: payment data (wallet token
+        // signatures), risk data key/value pairs and the If-Match header.
+        $notCredentials = [
+            "Checkout\\Tokens\\ApplePayTokenData",
+            "Checkout\\Tokens\\GooglePayTokenData",
+            "Checkout\\Payments\\Setups\\Common\\PaymentMethods\\ApplePay\\ApplePayTokenData",
+            "Checkout\\Payments\\Setups\\Common\\PaymentMethods\\GooglePay\\GooglePayTokenData",
+            "Checkout\\Payments\\PartnerCustomerRiskData",
+            "Checkout\\Payments\\Contexts\\PaymentContextsPartnerCustomerRiskData",
+            "Checkout\\Accounts\\UpdatePaymentInstrumentRequest",
+        ];
+        // Configuration objects, in the methods that build the HTTP client.
         $configurationTypes = ["Checkout\\CheckoutConfiguration", "Checkout\\HttpClientBuilderInterface"];
         // Parameters whose name does not say what they carry.
         $byPosition = [
@@ -562,13 +696,16 @@ class CredentialHandlingTest extends MockeryTestCase
             "Checkout\\AbstractStaticKeysCheckoutSdkBuilder::validKey" => ["key"],
             "Checkout\\SdkAuthorization::__construct" => ["credential"],
             "Checkout\\SdkAuthorization::asText" => ["value"],
-            "Checkout\\ApiClient::post" => ["requestBody"],
-            "Checkout\\ApiClient::put" => ["requestBody"],
-            "Checkout\\ApiClient::patch" => ["requestBody"],
-            "Checkout\\ApiClient::invoke" => ["requestBody"],
             "Checkout\\ApiClient::isFormUrlEncodedContent" => ["requestBody"],
             "Checkout\\ApiClient::isMultipartFormData" => ["requestBody"],
             "Checkout\\Client::createFormUrlEncodedContent" => ["request"],
+            "Checkout\\ApiClient::get" => ["headers"],
+            "Checkout\\ApiClient::post" => ["requestBody", "headers"],
+            "Checkout\\ApiClient::put" => ["requestBody", "headers"],
+            "Checkout\\ApiClient::patch" => ["requestBody", "headers"],
+            "Checkout\\ApiClient::query" => ["headers"],
+            "Checkout\\ApiClient::invoke" => ["requestBody", "headers"],
+            "Checkout\\ApiClient::getHeaders" => ["customHeaders"],
         ];
         // The ticket names these; each one is checked even if the rules above change.
         $named = [
@@ -623,7 +760,27 @@ class CredentialHandlingTest extends MockeryTestCase
         foreach (["Checkout\\ApiClient::__construct", "Checkout\\CheckoutApi::__construct"] as $id) {
             $this->assertContains($id, $buildsHttpClient, "not seen as building the HTTP client: $id");
         }
-        $this->assertSame([], $unmarked, "credential parameters without #[\\SensitiveParameter]");
+        $uncovered = [];
+        foreach ($this->libraryClasses() as $class) {
+            $secretFields = array_filter($class->getProperties(\ReflectionProperty::IS_PUBLIC), function ($property) {
+                return preg_match(
+                    '/^(password|security_pair|client_secret|secret|secret_key|encryption_key|signature|key|headers|raw)$/',
+                    $property->getName()
+                ) === 1;
+            });
+            if (empty($secretFields) || in_array($class->getName(), array_merge($nested, $notCredentials), true)) {
+                continue;
+            }
+            $covered = false;
+            foreach ($carrierTypes as $carrier) {
+                $covered = $covered || $class->getName() === $carrier || is_subclass_of($class->getName(), $carrier);
+            }
+            if (!$covered) {
+                $uncovered[] = $class->getName();
+            }
+        }
+        $this->assertSame([], $uncovered, "classes with sensitive fields that are not listed");
+        $this->assertSame([], $unmarked, "parameters without the attribute");
     }
 
     /**
@@ -666,8 +823,25 @@ class CredentialHandlingTest extends MockeryTestCase
      */
     private function libraryMethods()
     {
-        $root = realpath(__DIR__ . "/../../../lib");
         $methods = [];
+        foreach ($this->libraryClasses() as $reflection) {
+            foreach ($reflection->getMethods() as $method) {
+                if ($method->getDeclaringClass()->getName() === $reflection->getName()) {
+                    $methods[] = $method;
+                }
+            }
+        }
+        $this->assertNotEmpty($methods, "lib/ scan found no methods");
+        return $methods;
+    }
+
+    /**
+     * @return ReflectionClass[] every class, interface, trait and enum declared in lib/
+     */
+    private function libraryClasses()
+    {
+        $root = realpath(__DIR__ . "/../../../lib");
+        $classes = [];
         $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root));
         foreach ($files as $file) {
             if ($file->getExtension() !== "php") {
@@ -682,15 +856,9 @@ class CredentialHandlingTest extends MockeryTestCase
                 )) {
                 continue;
             }
-            $reflection = new ReflectionClass($namespace[1] . "\\" . $class[1]);
-            foreach ($reflection->getMethods() as $method) {
-                if ($method->getDeclaringClass()->getName() === $reflection->getName()) {
-                    $methods[] = $method;
-                }
-            }
+            $classes[] = new ReflectionClass($namespace[1] . "\\" . $class[1]);
         }
-        $this->assertNotEmpty($methods, "lib/ scan found no methods");
-        return $methods;
+        return $classes;
     }
 
     public static function apiFailures()
@@ -722,7 +890,7 @@ class CredentialHandlingTest extends MockeryTestCase
     }
 
     /**
-     * Reads the secret itself, so the arguments of the test frames hold no credential.
+     * Reads the value itself, so the arguments of the test methods hold none.
      */
     private static function callSessions($sessions, string $method)
     {
@@ -740,6 +908,64 @@ class CredentialHandlingTest extends MockeryTestCase
                 break;
             default:
                 $sessions->$method("sid_123", $secret);
+        }
+    }
+
+    /**
+     * Builds each request with its sensitive fields set, so the arguments of the test methods hold
+     * none.
+     */
+    private static function callWithSensitiveFields(self $test, string $method, array $responses)
+    {
+        $signature = new WebhookSignature();
+        $signature->method = "HMACSHA256";
+        $signature->key = self::SIGNING_KEY;
+        $action = new WebhookWorkflowActionRequest();
+        $action->url = "https://example.com/webhooks";
+        $action->headers = ["Authorization" => self::SIGNING_KEY];
+        $action->signature = $signature;
+        $pair = new SecurityPair();
+        $pair->question = "Who?";
+        $pair->answer = self::ENROLLMENT_SECRET;
+        $webhook = new WebhookRequest();
+        $webhook->url = "https://example.com/webhooks";
+        $webhook->headers = ["Authorization" => self::SIGNING_KEY];
+        switch ($method) {
+            case "enrollThreeDS":
+                $request = new PasswordThreeDSEnrollmentRequest();
+                $request->password = self::ENROLLMENT_SECRET;
+                $test->staticKeysApi($responses)->getIssuingClient()->enrollThreeDS("crd_123", $request);
+                break;
+            case "updateThreeDSEnrollment":
+                $request = new UpdateThreeDSEnrollmentRequest();
+                $request->password = self::ENROLLMENT_SECRET;
+                $request->security_pair = $pair;
+                $test->staticKeysApi($responses)->getIssuingClient()->updateThreeDSEnrollment("crd_123", $request);
+                break;
+            case "createWorkflow":
+                $request = new CreateWorkflowRequest();
+                $request->actions = [$action];
+                $test->staticKeysApi($responses)->getWorkflowsClient()->createWorkflow($request);
+                break;
+            case "updateWorkflow":
+                $request = new UpdateWorkflowRequest();
+                $request->actions = [$action];
+                $test->staticKeysApi($responses)->getWorkflowsClient()->updateWorkflow("wf_123", $request);
+                break;
+            case "addWorkflowAction":
+                $test->staticKeysApi($responses)->getWorkflowsClient()->addWorkflowAction("wf_123", $action);
+                break;
+            case "updateWorkflowAction":
+                $test->staticKeysApi($responses)->getWorkflowsClient()
+                    ->updateWorkflowAction("wf_123", "wfa_123", $action);
+                break;
+            default:
+                $webhooks = $test->previousApi($responses)->getWebhooksClient();
+                if ($method === "registerWebhook") {
+                    $webhooks->registerWebhook($webhook);
+                } else {
+                    $webhooks->$method("wh_123", $webhook);
+                }
         }
     }
 
@@ -778,6 +1004,16 @@ class CredentialHandlingTest extends MockeryTestCase
         return CheckoutSdk::builder()->staticKeys()
             ->useLegacyDomain()
             ->secretKey($secretKey)
+            ->environment(Environment::sandbox())
+            ->httpClientBuilder($this->httpClient($responses))
+            ->logger($this->logger())
+            ->build();
+    }
+
+    private function previousApi(array $responses)
+    {
+        return CheckoutSdk::builder()->previous()->staticKeys()
+            ->secretKey(self::PREVIOUS_SECRET_KEY)
             ->environment(Environment::sandbox())
             ->httpClientBuilder($this->httpClient($responses))
             ->logger($this->logger())
@@ -823,9 +1059,9 @@ class CredentialHandlingTest extends MockeryTestCase
     /**
      * Runs $call, expects it to throw $expected, and checks the error and the log. The message,
      * the previous exceptions, the public properties and the log are checked on every PHP version;
-     * the string form and the trace from PHP 8.2, where SensitiveParameter applies.
+     * the string form and the trace from PHP 8.2.
      */
-    private function assertNoCredential(callable $call, string $expected)
+    private function assertErrorsClean(callable $call, string $expected)
     {
         try {
             $call();

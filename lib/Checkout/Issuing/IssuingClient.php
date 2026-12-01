@@ -161,8 +161,11 @@ class IssuingClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function enrollThreeDS(string $cardId, ThreeDSEnrollmentRequest $threeDSEnrollmentRequest) : array
-    {
+    public function enrollThreeDS(
+        string $cardId,
+        #[\SensitiveParameter]
+        ThreeDSEnrollmentRequest $threeDSEnrollmentRequest
+    ) : array {
         return $this->apiClient->post(
             $this->buildPath(
                 self::ISSUING_PATH,
@@ -182,8 +185,11 @@ class IssuingClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function updateThreeDSEnrollment(string $cardId, UpdateThreeDSEnrollmentRequest $threeDSEnrollmentRequest) : array
-    {
+    public function updateThreeDSEnrollment(
+        string $cardId,
+        #[\SensitiveParameter]
+        UpdateThreeDSEnrollmentRequest $threeDSEnrollmentRequest
+    ) : array {
         return $this->apiClient->patch(
             $this->buildPath(
                 self::ISSUING_PATH,
@@ -910,6 +916,7 @@ class IssuingClient extends Client
     public function updateCardDetails(
         string $cardId,
         UpdateCardRequest $updateCardRequest,
+        #[\SensitiveParameter]
         ?CardUpdateHeaders $headers = null
     ) : array {
         return $this->apiClient->patch(

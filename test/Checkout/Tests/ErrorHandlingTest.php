@@ -824,6 +824,7 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\ApiClient::isMultipartFormData" => ["requestBody"],
             "Checkout\\Client::createFormUrlEncodedContent" => ["request"],
             "Checkout\\CheckoutUtils::describeFailure" => ["failure"],
+            "Checkout\\CheckoutAuthorizationException::invalidAuthorization" => ["authorizationType"],
             "Checkout\\ApiClient::get" => ["headers"],
             "Checkout\\ApiClient::post" => ["requestBody", "headers"],
             "Checkout\\ApiClient::put" => ["requestBody", "headers"],

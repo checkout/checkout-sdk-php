@@ -10,7 +10,7 @@ class CheckoutUtils
 {
 
     const PROJECT_NAME = "checkout-sdk-php";
-    const PROJECT_VERSION = "6.11.0";
+    const PROJECT_VERSION = "6.12.0";
 
     /**
      * @param DateTime $date

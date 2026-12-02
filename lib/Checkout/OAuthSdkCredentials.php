@@ -4,7 +4,7 @@ namespace Checkout;
 
 use DateInterval;
 use DateTime;
-use Exception;
+use GuzzleHttp\Exception\RequestException;
 
 class OAuthSdkCredentials implements SdkCredentialsInterface
 {
@@ -15,6 +15,18 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
      */
     private const MAX_EXPIRES_IN_SECONDS = 31536000;
 
+    /**
+     * Error codes of a token error response (RFC 6749, section 5.2).
+     */
+    private const OAUTH_ERROR_CODES = [
+        "invalid_request",
+        "invalid_client",
+        "invalid_grant",
+        "unauthorized_client",
+        "unsupported_grant_type",
+        "invalid_scope",
+    ];
+
     private $client;
     private $clientId;
     private $clientSecret;
@@ -24,14 +36,16 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
 
     /**
      * @param HttpClientBuilderInterface $httpClientBuilder
-     * @param $clientId
-     * @param $clientSecret
-     * @param $authorizationUri
+     * @param string $clientId
+     * @param string $clientSecret
+     * @param string $authorizationUri
      * @param array $scopes
      */
     public function __construct(
+        #[\SensitiveParameter]
         HttpClientBuilderInterface $httpClientBuilder,
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret,
         $authorizationUri,
         array                      $scopes
@@ -45,17 +59,19 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
 
     /**
      * @param HttpClientBuilderInterface $httpClientBuilder
-     * @param $clientId
-     * @param $clientSecret
-     * @param $authorizationUri
+     * @param string $clientId
+     * @param string $clientSecret
+     * @param string $authorizationUri
      * @param array $scopes
      * @return OAuthSdkCredentials
      * @throws CheckoutAuthorizationException
      * @throws CheckoutException
      */
     public static function init(
+        #[\SensitiveParameter]
         HttpClientBuilderInterface $httpClientBuilder,
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret,
         $authorizationUri,
         array                      $scopes
@@ -108,8 +124,8 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
                     "scope" => implode(" ", $this->scopes)
                 ]
             ]);
-        } catch (Exception $e) {
-            throw new CheckoutException($e->getMessage());
+        } catch (\Throwable $e) {
+            throw new CheckoutException(self::tokenFailureMessage($e));
         }
         $body = json_decode((string)$response->getBody(), true);
         if (!self::isValidTokenResponse($body)) {
@@ -120,6 +136,27 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         $tokenType = $body["token_type"] ?? null;
         $this->accessToken = new OAuthAccessToken($body["access_token"], $tokenType, $expirationDate);
         return $this->accessToken;
+    }
+
+    /**
+     * @param \Throwable $failure
+     * @return string the status and, when the server sent one, the standard OAuth error code of a
+     *     failed token request; otherwise a description of the failure. No text of the response or
+     *     of another library is copied.
+     */
+    private static function tokenFailureMessage(\Throwable $failure)
+    {
+        if ($failure instanceof RequestException && $failure->getResponse() !== null) {
+            $response = $failure->getResponse();
+            $message = "OAuth token request failed with status " . $response->getStatusCode();
+            $body = json_decode((string)$response->getBody(), true);
+            $error = is_array($body) ? ($body["error"] ?? null) : null;
+            if (is_string($error) && in_array($error, self::OAUTH_ERROR_CODES, true)) {
+                $message .= " (" . $error . ")";
+            }
+            return $message;
+        }
+        return "OAuth token request failed: " . CheckoutUtils::describeFailure($failure);
     }
 
     /**

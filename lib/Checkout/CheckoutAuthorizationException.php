@@ -6,12 +6,18 @@ class CheckoutAuthorizationException extends CheckoutException
 {
 
     /**
-     * @param $authorizationType
+     * @param mixed $authorizationType one of the AuthorizationType values; any other value is not
+     *     repeated in the message
      * @return CheckoutAuthorizationException
      */
-    public static function invalidAuthorization($authorizationType)
-    {
-        return new CheckoutAuthorizationException("Operation requires " . $authorizationType . " authorization type");
+    public static function invalidAuthorization(
+        #[\SensitiveParameter]
+        $authorizationType
+    ) {
+        $known = in_array($authorizationType, array_values(get_class_vars(AuthorizationType::class)), true);
+        return new CheckoutAuthorizationException(
+            "Operation requires " . ($known ? $authorizationType : "a supported") . " authorization type"
+        );
     }
 
     /**

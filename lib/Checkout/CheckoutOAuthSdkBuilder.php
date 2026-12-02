@@ -17,6 +17,7 @@ class CheckoutOAuthSdkBuilder extends AbstractCheckoutSdkBuilder
      */
     public function clientCredentials(
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret
     ) {
         $this->clientId = $clientId;

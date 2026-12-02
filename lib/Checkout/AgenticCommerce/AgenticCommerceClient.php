@@ -33,6 +33,7 @@ class AgenticCommerceClient extends Client
      */
     public function createDelegatedPaymentToken(
         DelegatedPaymentRequest $request,
+        #[\SensitiveParameter]
         DelegatedPaymentHeaders $integrityHeaders,
         ?string $idempotencyKey = null
     ): array {

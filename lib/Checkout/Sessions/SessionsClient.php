@@ -48,8 +48,11 @@ class SessionsClient extends Client
      * @throws CheckoutAuthorizationException
      * @throws CheckoutArgumentException
      */
-    public function getSessionDetails(string $sessionId, ?string $sessionSecret = null): array
-    {
+    public function getSessionDetails(
+        string $sessionId,
+        #[\SensitiveParameter]
+        ?string $sessionSecret = null
+    ): array {
         return $this->apiClient->get(
             $this->buildPath(self::SESSIONS_PATH, $this->encodePathSegment($sessionId)),
             $this->getSdkAuthorization($sessionSecret)
@@ -68,6 +71,7 @@ class SessionsClient extends Client
     public function updateSession(
         string $sessionId,
         ChannelData $channelData,
+        #[\SensitiveParameter]
         ?string $sessionSecret = null
     ): array {
         return $this->apiClient->put(
@@ -85,8 +89,11 @@ class SessionsClient extends Client
      * @throws CheckoutAuthorizationException
      * @throws CheckoutArgumentException
      */
-    public function completeSession(string $sessionId, ?string $sessionSecret = null): array
-    {
+    public function completeSession(
+        string $sessionId,
+        #[\SensitiveParameter]
+        ?string $sessionSecret = null
+    ): array {
         return $this->apiClient->post(
             $this->buildPath(self::SESSIONS_PATH, $this->encodePathSegment($sessionId), self::COMPLETE_PATH),
             null,
@@ -106,6 +113,7 @@ class SessionsClient extends Client
     public function updateThreeDsMethodCompletionIndicator(
         string $sessionId,
         ThreeDsMethodCompletionRequest $threeDsMethodCompletionRequest,
+        #[\SensitiveParameter]
         ?string $sessionSecret = null
     ): array {
         return $this->apiClient->put(
@@ -120,8 +128,10 @@ class SessionsClient extends Client
      * @return SdkAuthorization
      * @throws CheckoutAuthorizationException
      */
-    private function getSdkAuthorization(?string $sessionSecret = null): SdkAuthorization
-    {
+    private function getSdkAuthorization(
+        #[\SensitiveParameter]
+        ?string $sessionSecret = null
+    ): SdkAuthorization {
         if ($sessionSecret === null) {
             return $this->sdkAuthorization();
         }

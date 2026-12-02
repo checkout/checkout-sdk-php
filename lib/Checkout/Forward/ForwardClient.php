@@ -31,8 +31,10 @@ class ForwardClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function forwardAnApiRequest(ForwardRequest $forwardRequest): array
-    {
+    public function forwardAnApiRequest(
+        #[\SensitiveParameter]
+        ForwardRequest $forwardRequest
+    ): array {
         return $this->apiClient->post(
             $this->buildPath(self::FORWARD_PATH),
             $forwardRequest,
@@ -66,8 +68,10 @@ class ForwardClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createSecret(CreateSecretRequest $createSecretRequest): array
-    {
+    public function createSecret(
+        #[\SensitiveParameter]
+        CreateSecretRequest $createSecretRequest
+    ): array {
         return $this->apiClient->post(
             $this->buildPath(self::SECRETS_PATH),
             $createSecretRequest,
@@ -100,8 +104,11 @@ class ForwardClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function updateSecret(string $name, UpdateSecretRequest $updateSecretRequest): array
-    {
+    public function updateSecret(
+        string $name,
+        #[\SensitiveParameter]
+        UpdateSecretRequest $updateSecretRequest
+    ): array {
         return $this->apiClient->patch(
             $this->buildPath(self::SECRETS_PATH, $this->encodePathSegment($name)),
             $updateSecretRequest,

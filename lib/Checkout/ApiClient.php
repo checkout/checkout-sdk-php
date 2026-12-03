@@ -4,7 +4,6 @@ namespace Checkout;
 
 use Checkout\Common\AbstractQueryFilter;
 use Checkout\Files\FileRequest;
-use Exception;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Stream;
 use GuzzleHttp\Psr7\Response;
@@ -17,8 +16,15 @@ class ApiClient
     private $logger;
     private $baseUri;
 
-    public function __construct(CheckoutConfiguration $configuration, ?string $baseUri = null)
-    {
+    /**
+     * @param CheckoutConfiguration $configuration
+     * @param string|null $baseUri base URI of the API; the environment's base URI when null
+     */
+    public function __construct(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration,
+        ?string $baseUri = null
+    ) {
         $this->configuration = $configuration;
         $this->client = $configuration->getHttpClientBuilder()->getClient();
         $this->jsonSerializer = new JsonSerializer();
@@ -34,8 +40,11 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function get(string $path, SdkAuthorization $authorization): array
-    {
+    public function get(
+        string $path,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization
+    ): array {
         return $this->invoke("GET", $path, null, $authorization);
     }
 
@@ -49,17 +58,13 @@ class ApiClient
      */
     public function post(
         string $path,
+        #[\SensitiveParameter]
         $body,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $idempotencyKey = null
     ): array {
-        return $this->invoke(
-            "POST",
-            $path,
-            $body === null ? null : $this->jsonSerializer->serialize($body),
-            $authorization,
-            $idempotencyKey
-        );
+        return $this->invoke("POST", $path, $body, $authorization, $idempotencyKey);
     }
 
     /**
@@ -69,9 +74,14 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function put(string $path, $body, SdkAuthorization $authorization): array
-    {
-        return $this->invoke("PUT", $path, $this->jsonSerializer->serialize($body), $authorization);
+    public function put(
+        string $path,
+        #[\SensitiveParameter]
+        $body,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization
+    ): array {
+        return $this->invoke("PUT", $path, $body, $authorization);
     }
 
     /**
@@ -81,9 +91,14 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function patch(string $path, $body, SdkAuthorization $authorization): array
-    {
-        return $this->invoke("PATCH", $path, $this->jsonSerializer->serialize($body), $authorization);
+    public function patch(
+        string $path,
+        #[\SensitiveParameter]
+        $body,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization
+    ): array {
+        return $this->invoke("PATCH", $path, $body, $authorization);
     }
 
     /**
@@ -92,8 +107,11 @@ class ApiClient
      * @return array
      * @throws CheckoutApiException
      */
-    public function delete(string $path, SdkAuthorization $authorization): array
-    {
+    public function delete(
+        string $path,
+        #[\SensitiveParameter]
+        SdkAuthorization $authorization
+    ): array {
         return $this->invoke("DELETE", $path, null, $authorization);
     }
 
@@ -108,6 +126,7 @@ class ApiClient
     public function query(
         string $path,
         AbstractQueryFilter $body,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization
     ): array {
         $this->logger->info("GET " . $path);
@@ -128,6 +147,7 @@ class ApiClient
     public function submitFile(
         string $path,
         FileRequest $fileRequest,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization
     ): array {
         return $this->submit($path, $fileRequest, $authorization, "file");
@@ -143,6 +163,7 @@ class ApiClient
     public function submitFileFilesApi(
         string $path,
         FileRequest $fileRequest,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization
     ): array {
         return $this->submit($path, $fileRequest, $authorization, "path");
@@ -159,11 +180,12 @@ class ApiClient
     private function submit(
         string $path,
         FileRequest $fileRequest,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         string $multipart
     ): array {
         try {
-            $this->logger->info("POST " . $path . " file: " . $fileRequest->file);
+            $this->logger->info("POST " . $path);
             $headers = $this->getHeaders($authorization, null, null);
 
             // Provide a stream with explicit size so Guzzle can set Content-Length correctly.
@@ -189,45 +211,49 @@ class ApiClient
                 ]
             ]);
             return $this->getResponseContents($response);
-        } catch (Exception $e) {
-            $this->logger->error($path . " error: " . $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($e));
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException($e);
+            throw new CheckoutApiException(CheckoutUtils::describeFailure($e));
         }
     }
 
     /**
      * @param string $method
      * @param string $path
-     * @param mixed $body
+     * @param mixed $body request object, serialized to JSON here; null sends no body
      * @param SdkAuthorization $authorization
      * @param string|null $idempotencyKey
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure: with the status and the error details of an HTTP
+     *     response, otherwise with a description of the failure (CheckoutUtils::describeFailure)
      */
     private function invoke(
         string $method,
         string $path,
+        #[\SensitiveParameter]
         $body,
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $idempotencyKey = null
     ): array {
         try {
             $this->logger->info($method . " " . $path);
+            $json = $body === null ? null : $this->jsonSerializer->serialize($body);
             $headers = $this->getHeaders($authorization, "application/json", $idempotencyKey);
             $response = $this->client->request($method, $this->getRequestUrl($path), [
-                "body" => $body,
+                "body" => $json,
                 "headers" => $headers
             ]);
             return $this->getResponseContents($response);
-        } catch (Exception $e) {
-            $this->logger->error($path . " error: " . $e->getMessage());
+        } catch (\Throwable $e) {
+            $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($e));
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException($e);
+            throw new CheckoutApiException(CheckoutUtils::describeFailure($e));
         }
     }
 
@@ -241,9 +267,12 @@ class ApiClient
      * @param string|null $contentType
      * @param string|null $idempotencyKey
      * @return array
-     * @throws CheckoutAuthorizationException
+     * @throws CheckoutAuthorizationException when the authorization value cannot be sent
+     * @throws CheckoutArgumentException when a header value holds a control character other than tab;
+     *     the message names no value
      */
     private function getHeaders(
+        #[\SensitiveParameter]
         SdkAuthorization $authorization,
         ?string $contentType,
         ?string $idempotencyKey
@@ -259,6 +288,16 @@ class ApiClient
         if (!empty($idempotencyKey)) {
             $headers["Cko-Idempotency-Key"] = $idempotencyKey;
         }
+
+        // Every header value, Authorization included, is checked here once. Anything but a clean
+        // "no match" (a PCRE error returns false) is refused.
+        foreach ($headers as $value) {
+            foreach (is_array($value) ? $value : [$value] as $item) {
+                if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string)$item) !== 0) {
+                    throw new CheckoutArgumentException("Invalid header value");
+                }
+            }
+        }
         return $headers;
     }
 
@@ -269,10 +308,12 @@ class ApiClient
     private function getResponseContents(Response $response): array
     {
         $contentType = $response->getHeader("Content-Type");
-        if (in_array("text/csv", $contentType)) {
+        // Strict: a loose comparison would convert a header value that is not text.
+        if (in_array("text/csv", $contentType, true)) {
             return $this->createResponse($response, $response->getBody()->getContents());
         }
-        return $this->createResponse($response, $this->jsonSerializer->deserialize($response->getBody()));
+        $text = CheckoutUtils::contentsOf($response->getBody());
+        return $this->createResponse($response, $text === null ? null : $this->jsonSerializer->deserialize($text));
     }
 
     /**

@@ -33,13 +33,30 @@ docker run --rm -u "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer -v "$PWD":
     $REMOVE_PHPSTAN
     composer update --no-interaction --no-progress --no-scripts --no-plugins"
 
-# Only the variable names are listed here; docker reads the values from this environment.
+# Only the variables the workflows set are passed, and only when set; docker reads the values
+# from this environment. Any other CHECKOUT_* variable of the calling shell stays out.
 ENV_ARGS=()
-for name in $(compgen -e | grep '^CHECKOUT_' || true); do
-    ENV_ARGS+=(-e "$name")
+for name in \
+    CHECKOUT_PROCESSING_CHANNEL_ID \
+    CHECKOUT_PREVIOUS_SECRET_KEY \
+    CHECKOUT_PREVIOUS_PUBLIC_KEY \
+    CHECKOUT_DEFAULT_SECRET_KEY \
+    CHECKOUT_DEFAULT_PUBLIC_KEY \
+    CHECKOUT_DEFAULT_OAUTH_CLIENT_ID \
+    CHECKOUT_DEFAULT_OAUTH_CLIENT_SECRET \
+    CHECKOUT_DEFAULT_OAUTH_PAYOUT_SCHEDULE_CLIENT_ID \
+    CHECKOUT_DEFAULT_OAUTH_PAYOUT_SCHEDULE_CLIENT_SECRET \
+    CHECKOUT_DEFAULT_OAUTH_ACCOUNTS_CLIENT_ID \
+    CHECKOUT_DEFAULT_OAUTH_ACCOUNTS_CLIENT_SECRET \
+    CHECKOUT_DEFAULT_OAUTH_ISSUING_CLIENT_ID \
+    CHECKOUT_DEFAULT_OAUTH_ISSUING_CLIENT_SECRET \
+    CHECKOUT_MERCHANT_SUBDOMAIN; do
+    if [ -n "${!name+set}" ]; then
+        ENV_ARGS+=(-e "$name")
+    fi
 done
 
-docker run --rm -u "$(id -u):$(id -g)" "${ENV_ARGS[@]}" -v "$PWD":/app -w /app "$PHP_IMAGE" sh -c "
+docker run --rm -u "$(id -u):$(id -g)" ${ENV_ARGS[@]+"${ENV_ARGS[@]}"} -v "$PWD":/app -w /app "$PHP_IMAGE" sh -c "
     php -v &&
     if [ -x vendor/bin/phpstan ]; then vendor/bin/phpstan analyse --no-progress --memory-limit=1G; fi &&
     vendor/bin/phpunit --verbose"

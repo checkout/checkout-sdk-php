@@ -28,8 +28,10 @@ class CheckoutStaticKeysPreviousSdkBuilder extends AbstractStaticKeysCheckoutSdk
      * @param string $secretKey
      * @return $this
      */
-    public function secretKey($secretKey)
-    {
+    public function secretKey(
+        #[\SensitiveParameter]
+        $secretKey
+    ) {
         $this->secretKey = $secretKey;
         return $this;
     }

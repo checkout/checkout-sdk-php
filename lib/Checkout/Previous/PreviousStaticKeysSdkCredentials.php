@@ -15,8 +15,11 @@ class PreviousStaticKeysSdkCredentials extends AbstractStaticKeysSdkCredentials
      * @param string|null $secretKey
      * @param string|null $publicKey
      */
-    public function __construct($secretKey, $publicKey)
-    {
+    public function __construct(
+        #[\SensitiveParameter]
+        $secretKey,
+        $publicKey
+    ) {
         parent::__construct($secretKey, $publicKey);
     }
 

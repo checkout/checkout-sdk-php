@@ -5,6 +5,7 @@ namespace Checkout;
 use DateTime;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Response;
+use Psr\Http\Message\ResponseInterface;
 
 class CheckoutUtils
 {
@@ -98,6 +99,78 @@ class CheckoutUtils
     }
 
     /**
+     * The response of an HTTP client failure. For internal use by the SDK.
+     *
+     * @internal
+     * @param \Throwable $failure any failure; only HTTP client request failures have a response
+     * @return ResponseInterface|null null when the failure has no response or it cannot be read
+     */
+    public static function responseOf(
+        #[\SensitiveParameter]
+        \Throwable $failure
+    ): ?ResponseInterface {
+        if (!$failure instanceof RequestException) {
+            return null;
+        }
+        try {
+            return $failure->getResponse();
+        } catch (\Throwable $unreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * The status code of a response. For internal use by the SDK.
+     *
+     * @internal
+     * @param ResponseInterface|null $response the response to read, if any
+     * @return int|null null when there is no response or its status cannot be read
+     */
+    public static function statusOf(
+        #[\SensitiveParameter]
+        ?ResponseInterface $response
+    ): ?int {
+        if ($response === null) {
+            return null;
+        }
+        try {
+            $status = $response->getStatusCode();
+        } catch (\Throwable $unreadable) {
+            return null;
+        }
+        return is_int($status) ? $status : null;
+    }
+
+    /**
+     * The whole body of a response, read from the start. For internal use by the SDK.
+     *
+     * @internal
+     * @param ResponseInterface|null $response the response to read, if any
+     * @return string|null null when there is no response or its body cannot be read
+     */
+    public static function bodyOf(
+        #[\SensitiveParameter]
+        ?ResponseInterface $response
+    ): ?string {
+        if ($response === null) {
+            return null;
+        }
+        // Read with rewind() and getContents(), not __toString(): an exception thrown inside
+        // __toString() cannot be caught before PHP 7.4, on the lines that share this code.
+        try {
+            $body = $response->getBody();
+            if ($body->isSeekable()) {
+                $body->rewind();
+            }
+            $contents = $body->getContents();
+        } catch (\Throwable $unreadable) {
+            return null;
+        }
+        // Only text is returned: converting another value could call a __toString() that throws.
+        return is_string($contents) ? $contents : null;
+    }
+
+    /**
      * Describes a failure for an SDK error message or log line without copying text the SDK does
      * not control. For internal use by the SDK.
      *
@@ -123,8 +196,9 @@ class CheckoutUtils
         if ($failure instanceof CheckoutException && strpos($failure->getFile(), __DIR__ . DIRECTORY_SEPARATOR) === 0) {
             return $class . ": " . $failure->getMessage();
         }
-        if ($failure instanceof RequestException && $failure->getResponse() !== null) {
-            return $class . " (status " . $failure->getResponse()->getStatusCode() . ")";
+        $status = self::statusOf(self::responseOf($failure));
+        if ($status !== null) {
+            return $class . " (status " . $status . ")";
         }
         // Transfer errors of the HTTP client carry the transport error number in their context.
         if (method_exists($failure, "getHandlerContext")) {

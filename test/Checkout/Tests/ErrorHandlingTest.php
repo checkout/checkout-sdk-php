@@ -38,7 +38,11 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
+use Psr\Http\Message\ResponseInterface;
 use Mockery\Adapter\Phpunit\MockeryTestCase;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
@@ -62,6 +66,9 @@ class ErrorHandlingTest extends MockeryTestCase
     const SESSION_SECRET = "sek_zqsess0123456789abcdef";
     const CARDHOLDER_SECRET = "zqcard-0123456789abcdef";
     const FORWARD_SECRET = "zqfwd-0123456789abcdef";
+    const RESPONSE_COOKIE = "zqcookie-0123456789abcdef";
+    const FAILURE_CODE = "zqcode-0123456789abcdef";
+    const UPLOAD_NAME = "zqupload-0123456789abcdef";
     const ENROLLMENT_SECRET = "zqpw-0123456789abcdef";
     const SIGNING_KEY = "zqsig-0123456789abcdef";
     const ENCRYPTION_KEY = "zqenc-0123456789abcdef";
@@ -72,7 +79,8 @@ class ErrorHandlingTest extends MockeryTestCase
      * Markers searched for in every rendering of an error, one per value above.
      */
     const TAGS = [
-        "zqcsecret", "zqtoken", "zqskey", "zqprev", "zqsess", "zqcard", "zqfwd", "zqpw", "zqsig", "zqenc", "zqbad",
+        "zqcsecret", "zqtoken", "zqskey", "zqprev", "zqsess", "zqcard", "zqfwd", "zqpw", "zqsig", "zqenc",
+        "zqcookie", "zqcode", "zqupload", "zqbad",
     ];
 
     /**
@@ -113,10 +121,14 @@ class ErrorHandlingTest extends MockeryTestCase
             "status 401" => [new Response(401, [], '{"error":"invalid_client"}')],
             "status 400 non-JSON body" => [self::errorPage(400)],
             "status 403 error page" => [self::errorPage(403, "<html>", "</html>")],
+            "status 200 body that cannot be read" => [self::unreadableBody(200)],
             "unreachable" => [new ConnectException("Connection refused", new Request("POST", "https://x"))],
             "failure with a long message" => [self::failingHandler("plain")],
             "SDK exception type from the HTTP stack" => [self::failingHandler("sdk")],
             "SDK exception factory from the HTTP stack" => [self::failingHandler("sdk factory")],
+            "failure whose response cannot be read" => [self::failingHandler("unreadable response")],
+            "failure whose body cannot be read" => [self::failingHandler("unreadable body")],
+            "failure with a text code" => [self::failingHandler("text code")],
             "failure with an unusual context" => [self::failingHandler("object context")],
             "failure whose context cannot be read" => [self::failingHandler("failing context")],
             "error in the HTTP client" => [self::errorInTheHttpClient()],
@@ -674,6 +686,153 @@ class ErrorHandlingTest extends MockeryTestCase
     /**
      * @test
      */
+    public function successfulResponseHeadersAreKeptAsTheyAre()
+    {
+        $result = $this->staticKeysApi([new Response(200, [
+            "Cko-Request-Id" => "req_123",
+            "Set-Cookie" => "session=abc",
+        ], '{"id":"cus_123"}')])->getCustomersClient()->get("cus_123");
+
+        $this->assertSame(["session=abc"], $result["http_metadata"]->getHeaders()["Set-Cookie"]);
+    }
+
+    /**
+     * @test
+     */
+    public function errorMetadataOfAnotherPsr7ResponseIsKeptWithoutCookies()
+    {
+        $response = \Mockery::mock(ResponseInterface::class);
+        $response->shouldReceive("getStatusCode")->andReturn(401);
+        $response->shouldReceive("getReasonPhrase")->andReturn("Unauthorized");
+        $response->shouldReceive("getProtocolVersion")->andReturn("1.1");
+        $response->shouldReceive("getBody")->andReturn(Utils::streamFor('{"error_type":"request_unauthorized"}'));
+        $cookie = ["session=" . self::RESPONSE_COOKIE];
+        $response->shouldReceive("getHeaders")->andReturn([
+            "Cko-Request-Id" => ["req_123"],
+            "Set-Cookie" => $cookie,
+            "Set-Cookie " => $cookie,
+            "\tSet-Cookie" => $cookie,
+            "Set-Cookie\0" => $cookie,
+            "Set-Cookie\r\n" => $cookie,
+            "Set\u{200B}-Cookie2" => $cookie,
+        ]);
+
+        $e = $this->failedCustomersCall(function (RequestInterface $request) use ($response) {
+            throw new RequestException("failed", $request, $response);
+        });
+
+        $this->assertSame("The API response status code (401) does not indicate success.", $e->getMessage());
+        $this->assertSame(["Cko-Request-Id" => ["req_123"]], $e->http_metadata->getHeaders());
+        $this->assertSame(["error_type" => "request_unauthorized"], $e->error_details);
+    }
+
+    /**
+     * @test
+     */
+    public function errorMetadataIsLeftEmptyWhenItsHeadersCannotBeRead()
+    {
+        $response = new class (401, [], '{"error_type":"request_unauthorized"}') extends Response {
+            public function getHeaders(): array
+            {
+                throw new \RuntimeException("no headers");
+            }
+        };
+
+        $e = $this->failedCustomersCall(function (RequestInterface $request) use ($response) {
+            throw new RequestException("failed", $request, $response);
+        });
+
+        $this->assertNull($e->http_metadata);
+        $this->assertSame(["error_type" => "request_unauthorized"], $e->error_details);
+    }
+
+    /**
+     * @test
+     */
+    public function errorMessageTakesTheStatusFromTheResponse()
+    {
+        $e = $this->failedCustomersCall(function (RequestInterface $request) {
+            throw new class ("failed", $request, new Response(401)) extends RequestException {
+                public function __construct($message, RequestInterface $request, ResponseInterface $response)
+                {
+                    parent::__construct($message, $request, $response);
+                    $this->code = 500;
+                }
+            };
+        });
+
+        $this->assertSame("The API response status code (401) does not indicate success.", $e->getMessage());
+    }
+
+    /**
+     * @param callable $handler
+     * @return CheckoutApiException the error of a customers call answered by the handler
+     */
+    private function failedCustomersCall(callable $handler)
+    {
+        try {
+            $this->staticKeysApi([$handler])->getCustomersClient()->get("cus_123");
+        } catch (CheckoutApiException $e) {
+            return $e;
+        }
+        $this->fail("expected an exception");
+    }
+
+    /**
+     * @test
+     */
+    public function uploadLogLineNamesOnlyThePath()
+    {
+        $directory = sys_get_temp_dir() . "/upload-" . uniqid();
+        mkdir($directory);
+        $file = $directory . "/evidence-" . self::UPLOAD_NAME . ".pdf";
+        file_put_contents($file, "%PDF-1.4");
+        $apiClient = new ApiClient(new CheckoutConfiguration(
+            $this->createMock(SdkCredentialsInterface::class),
+            Environment::sandbox(),
+            $this->httpClient([new Response(200, [], '{"id":"file_123"}')]),
+            $this->logger()
+        ));
+        $request = new \Checkout\Files\FileRequest();
+        $request->file = $file;
+        $request->purpose = "dispute_evidence";
+
+        try {
+            $apiClient->submitFile("files", $request, new SdkAuthorization(PlatformType::$default, self::SECRET_KEY));
+        } finally {
+            unlink($file);
+            rmdir($directory);
+        }
+
+        $messages = array_map(function ($record) {
+            return $record["message"];
+        }, $this->logs->getRecords());
+        $this->assertSame(["POST files"], $messages);
+    }
+
+    /**
+     * @test
+     */
+    public function responseHeadersAreKeptWithoutCookies()
+    {
+        $e = $this->failedCustomersCall(function () {
+            return new Response(422, [
+                "Cko-Request-Id" => "req_123",
+                "Set-Cookie" => "session=" . self::RESPONSE_COOKIE,
+                "set-cookie2" => "legacy=" . self::RESPONSE_COOKIE,
+            ], '{"error_type":"request_invalid"}');
+        });
+
+        $headers = array_change_key_case($e->http_metadata->getHeaders(), CASE_LOWER);
+        $this->assertSame(["req_123"], $headers["cko-request-id"]);
+        $this->assertArrayNotHasKey("set-cookie", $headers);
+        $this->assertArrayNotHasKey("set-cookie2", $headers);
+        $this->assertSame(["error_type" => "request_invalid"], $e->error_details);
+    }
+
+    /**
+     * @test
+     */
     public function failureOfAnAnonymousClassIsNamedWithoutItsFile()
     {
         $sessions = $this->staticKeysApi([
@@ -760,6 +919,7 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\OAuthAccessToken",
             "Checkout\\Issuing\\CardholderAccessTokens\\CardholderAccessTokenRequest",
             "GuzzleHttp\\Exception\\RequestException",
+            "Throwable",
             "Checkout\\Forward\\Requests\\CreateSecretRequest",
             "Checkout\\Forward\\Requests\\UpdateSecretRequest",
             "Checkout\\Forward\\Requests\\ForwardRequest",
@@ -823,7 +983,6 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\ApiClient::isFormUrlEncodedContent" => ["requestBody"],
             "Checkout\\ApiClient::isMultipartFormData" => ["requestBody"],
             "Checkout\\Client::createFormUrlEncodedContent" => ["request"],
-            "Checkout\\CheckoutUtils::describeFailure" => ["failure"],
             "Checkout\\CheckoutAuthorizationException::invalidAuthorization" => ["authorizationType"],
             "Checkout\\ApiClient::get" => ["headers"],
             "Checkout\\ApiClient::post" => ["requestBody", "headers"],
@@ -848,6 +1007,7 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\Sessions\\SessionsClient::completeSession" => ["sessionSecret"],
             "Checkout\\Sessions\\SessionsClient::updateThreeDsMethodCompletionIndicator" => ["sessionSecret"],
             "Checkout\\Sessions\\SessionSecretSdkCredentials::__construct" => ["secret"],
+            "Checkout\\OAuthSdkCredentials::tokenFailureMessage" => ["failure"],
         ];
 
         $unmarked = [];
@@ -994,9 +1154,15 @@ class ErrorHandlingTest extends MockeryTestCase
         return [
             "status 401" => [new Response(401, [], "")],
             "status 400 error page" => [self::errorPage(400, "<html>", "</html>")],
+            "status 401 setting a cookie" => [
+                new Response(401, ["Set-Cookie" => "session=" . self::RESPONSE_COOKIE . "; Secure"], "")
+            ],
             "failure with a long message" => [self::failingHandler("plain")],
             "SDK exception type from the HTTP stack" => [self::failingHandler("sdk")],
             "SDK exception factory from the HTTP stack" => [self::failingHandler("sdk factory")],
+            "failure whose response cannot be read" => [self::failingHandler("unreadable response")],
+            "failure whose body cannot be read" => [self::failingHandler("unreadable body")],
+            "failure with a text code" => [self::failingHandler("text code")],
             "failure with an unusual context" => [self::failingHandler("object context")],
             "failure whose context cannot be read" => [self::failingHandler("failing context")],
             "unreachable" => [new ConnectException("Connection refused", new Request("GET", "https://x"))],
@@ -1017,8 +1183,27 @@ class ErrorHandlingTest extends MockeryTestCase
     }
 
     /**
+     * @return callable a handler that answers with a response whose body fails when read, with a
+     *     message made of the request headers and body
+     */
+    private static function unreadableBody(int $status)
+    {
+        return function (RequestInterface $request) use ($status) {
+            $message = "failed " . json_encode($request->getHeaders()) . " " . (string)$request->getBody();
+            $fail = function () use ($message) {
+                throw new \RuntimeException($message);
+            };
+            $body = FnStream::decorate(Utils::streamFor("{}"), [
+                "__toString" => $fail, "getContents" => $fail, "read" => $fail,
+            ]);
+            return new Response($status, ["Content-Type" => "application/json"], $body);
+        };
+    }
+
+    /**
      * @param string $kind "plain" (a RuntimeException), "sdk" (a CheckoutException subclass), "sdk
-     *     factory" (an SDK exception built by an SDK factory method),
+     *     factory" (an SDK exception built by an SDK factory method), "unreadable response" or
+     *     "unreadable body" (a RequestException whose response or body cannot be read),
      *     "object context" or "failing context" (a failure whose handler context is not an array or
      *     cannot be read)
      * @return callable a handler that fails with a message made of the request headers and body
@@ -1033,6 +1218,23 @@ class ErrorHandlingTest extends MockeryTestCase
                     };
                 case "sdk factory":
                     throw CheckoutAuthorizationException::invalidAuthorization($message);
+                case "unreadable response":
+                    throw new class ($message, $request) extends RequestException {
+                        public function getResponse(): ?ResponseInterface
+                        {
+                            throw new \RuntimeException("no response");
+                        }
+                    };
+                case "text code":
+                    throw new class ($message, $request) extends RequestException {
+                        public function __construct($message, RequestInterface $request)
+                        {
+                            parent::__construct($message, $request);
+                            $this->code = ErrorHandlingTest::FAILURE_CODE;
+                        }
+                    };
+                case "unreadable body":
+                    throw new RequestException($message, $request, self::unreadableBody(500)($request));
                 case "object context":
                     throw new class ($message) extends \RuntimeException {
                         public function getHandlerContext()

@@ -207,7 +207,7 @@ class ApiClient
         string $multipart
     ): array {
         try {
-            $this->logger->info("POST " . $path . " file: " . $fileRequest->file);
+            $this->logger->info("POST " . $path);
             $headers = $this->getHeaders($authorization, null, null);
 
             // Provide a stream with explicit size so Guzzle can set Content-Length correctly.

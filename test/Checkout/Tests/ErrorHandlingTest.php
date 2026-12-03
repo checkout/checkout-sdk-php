@@ -783,9 +783,9 @@ class ErrorHandlingTest extends MockeryTestCase
      */
     public function uploadLogLineNamesOnlyThePath()
     {
-        $directory = sys_get_temp_dir() . "/upload-" . uniqid();
-        mkdir($directory);
-        $file = $directory . "/evidence-" . self::UPLOAD_NAME . ".pdf";
+        // No directory of its own: the mocked client keeps the file open until the test ends, and
+        // Windows cannot remove a directory that still holds an open file.
+        $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "evidence-" . uniqid() . "-" . self::UPLOAD_NAME . ".pdf";
         file_put_contents($file, "%PDF-1.4");
         $apiClient = new ApiClient(new CheckoutConfiguration(
             $this->createMock(SdkCredentialsInterface::class),
@@ -801,7 +801,6 @@ class ErrorHandlingTest extends MockeryTestCase
             $apiClient->submitFile("files", $request, new SdkAuthorization(PlatformType::$default, self::SECRET_KEY));
         } finally {
             unlink($file);
-            rmdir($directory);
         }
 
         $messages = array_map(function ($record) {

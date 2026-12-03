@@ -22,7 +22,7 @@ use Monolog\Handler\NullHandler;
 use Monolog\Logger;
 
 /**
- * The SDK must leave transport options to the HTTP client: requests use Guzzle's defaults
+ * The SDK must leave TLS options to the HTTP client: requests use Guzzle's TLS defaults
  * unless the caller configures the client through a custom HttpClientBuilderInterface.
  */
 class HttpClientOptionsTest extends MockeryTestCase

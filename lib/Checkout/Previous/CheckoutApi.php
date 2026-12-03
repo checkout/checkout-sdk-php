@@ -34,8 +34,13 @@ final class CheckoutApi extends CheckoutApmApi
     private $riskClient;
     private $reconciliationClient;
 
-    public function __construct(CheckoutConfiguration $configuration)
-    {
+    /**
+     * @param CheckoutConfiguration $configuration
+     */
+    public function __construct(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         $baseApiClient = $this->getBaseApiClient($configuration);
         parent::__construct($baseApiClient, $configuration);
         $this->sourcesClient = new SourcesClient($baseApiClient, $configuration);
@@ -152,8 +157,10 @@ final class CheckoutApi extends CheckoutApmApi
      * @param CheckoutConfiguration $configuration
      * @return ApiClient
      */
-    private function getBaseApiClient(CheckoutConfiguration $configuration)
-    {
+    private function getBaseApiClient(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         $baseUri = $configuration->getEnvironment()->getBaseUri();
         $subdomain = $configuration->getEnvironmentSubdomain();
 

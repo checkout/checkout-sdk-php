@@ -151,7 +151,7 @@ A `cURL error 60` means PHP cannot find a CA bundle that trusts the API certific
 
 All the API responses that do not fall in the 2** status codes, the SDK will throw a `CheckoutApiException`.
 
-The exception encapsulates `http_metadata` and `$error_details`, if available.
+The exception encapsulates `http_metadata` (status, reason phrase and response headers, cookies excluded) and `$error_details`, if available.
 
 A request argument that cannot be sent as given (for example an empty id, or a query filter value that is not a string, number, boolean or `DateTime`) throws a `CheckoutArgumentException` before any request is sent. Both exceptions extend `CheckoutException`: catch `CheckoutException` to handle the two.
 

@@ -41,8 +41,11 @@ class SessionsClient extends Client
      * @throws CheckoutAuthorizationException
      * @throws CheckoutArgumentException
      */
-    public function getSessionDetails($sessionId, $sessionSecret = null)
-    {
+    public function getSessionDetails(
+        $sessionId,
+        #[\SensitiveParameter]
+        $sessionSecret = null
+    ) {
         return $this->apiClient->get($this->buildPath(
             self::SESSIONS_PATH,
             $this->encodePathSegment($sessionId)
@@ -58,8 +61,12 @@ class SessionsClient extends Client
      * @throws CheckoutAuthorizationException
      * @throws CheckoutArgumentException
      */
-    public function updateSession($sessionId, ChannelData $channelData, $sessionSecret = null)
-    {
+    public function updateSession(
+        $sessionId,
+        ChannelData $channelData,
+        #[\SensitiveParameter]
+        $sessionSecret = null
+    ) {
         return $this->apiClient->put($this->buildPath(
             self::SESSIONS_PATH,
             $this->encodePathSegment($sessionId),
@@ -75,8 +82,11 @@ class SessionsClient extends Client
      * @throws CheckoutAuthorizationException
      * @throws CheckoutArgumentException
      */
-    public function completeSession($sessionId, $sessionSecret = null)
-    {
+    public function completeSession(
+        $sessionId,
+        #[\SensitiveParameter]
+        $sessionSecret = null
+    ) {
         return $this->apiClient->post($this->buildPath(
             self::SESSIONS_PATH,
             $this->encodePathSegment($sessionId),
@@ -93,8 +103,12 @@ class SessionsClient extends Client
      * @throws CheckoutAuthorizationException
      * @throws CheckoutArgumentException
      */
-    public function updateThreeDsMethodCompletionIndicator($sessionId, ThreeDsMethodCompletionRequest $threeDsMethodCompletionRequest, $sessionSecret = null)
-    {
+    public function updateThreeDsMethodCompletionIndicator(
+        $sessionId,
+        ThreeDsMethodCompletionRequest $threeDsMethodCompletionRequest,
+        #[\SensitiveParameter]
+        $sessionSecret = null
+    ) {
         return $this->apiClient->put($this->buildPath(
             self::SESSIONS_PATH,
             $this->encodePathSegment($sessionId),
@@ -103,10 +117,14 @@ class SessionsClient extends Client
     }
 
     /**
+     * @param string|null $sessionSecret
+     * @return SdkAuthorization
      * @throws CheckoutAuthorizationException
      */
-    private function getSdkAuthorization($sessionSecret = null)
-    {
+    private function getSdkAuthorization(
+        #[\SensitiveParameter]
+        $sessionSecret = null
+    ) {
         if (is_null($sessionSecret)) {
             return $this->sdkAuthorization();
         } else {

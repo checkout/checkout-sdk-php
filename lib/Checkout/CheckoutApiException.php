@@ -3,35 +3,94 @@
 namespace Checkout;
 
 use GuzzleHttp\Exception\RequestException;
+use Psr\Http\Message\ResponseInterface;
 
 class CheckoutApiException extends CheckoutException
 {
     /**
-     * @var array
+     * @var array|null the decoded JSON body of the response; an empty array when there is no
+     *     response or its body cannot be read, null when the body is not JSON
      */
     public $error_details;
     /**
-     * @var HttpMetadata
+     * @var HttpMetadata|null the reason phrase, status code, headers (cookies excluded) and
+     *     protocol version of the response; null when there is none or it cannot be read
      */
     public $http_metadata;
 
     /**
-     * @param RequestException $requestException
-     * @return CheckoutApiException
+     * @param RequestException $requestException a failed request of the HTTP client
+     * @return CheckoutApiException with the status in its message (0 when there is none), the
+     *     response body in error_details and the response metadata in http_metadata
      */
-    public static function from(RequestException $requestException)
-    {
-        $response = $requestException->getResponse();
-
+    public static function from(
+        #[\SensitiveParameter]
+        RequestException $requestException
+    ) {
+        $response = CheckoutUtils::responseOf($requestException);
+        $status = CheckoutUtils::statusOf($response);
+        if ($status === null) {
+            $code = $requestException->getCode();
+            $status = is_int($code) ? $code : 0;
+        }
         $ex = new CheckoutApiException(sprintf(
-            "The API response status code (%s) does not indicate success.",
-            $requestException->getCode()
+            "The API response status code (%d) does not indicate success.",
+            $status
         ));
-        $ex->error_details = isset($response)
-            ? json_decode($response->getBody()->getContents(), true)
-            : [];
-        $ex->http_metadata = CheckoutUtils::getHttpMetadata($response);
-
+        $body = CheckoutUtils::bodyOf($response);
+        $ex->error_details = $body === null ? [] : json_decode($body, true);
+        $ex->http_metadata = self::metadataWithoutCookies($response);
         return $ex;
+    }
+
+    /**
+     * Builds the metadata of a failed response, without its cookies.
+     *
+     * @param ResponseInterface|null $response the response of the failed request, if any
+     * @return HttpMetadata|null the reason phrase, status code, headers without Set-Cookie and
+     *     protocol version; null when there is no response or it cannot be read
+     */
+    private static function metadataWithoutCookies(
+        #[\SensitiveParameter]
+        $response
+    ) {
+        if (!$response instanceof ResponseInterface) {
+            return null;
+        }
+        try {
+            $headers = array_filter($response->getHeaders(), function ($name) {
+                return !in_array(self::plainHeaderName($name), array("set-cookie", "set-cookie2"), true);
+            }, ARRAY_FILTER_USE_KEY);
+            $reason = $response->getReasonPhrase();
+            $status = $response->getStatusCode();
+            $protocol = $response->getProtocolVersion();
+            // Implementations without return types (psr/http-message 1.0) may return anything.
+            if (!is_string($reason) || !is_int($status) || !is_string($protocol)) {
+                return null;
+            }
+            return new HttpMetadata($reason, $status, $headers, $protocol);
+        } catch (\Exception $unreadable) {
+            return null;
+        } catch (\Throwable $unreadable) {
+            return null;
+        }
+    }
+
+    /**
+     * @param mixed $name a header name
+     * @return string the name in lower case with only its letters, digits and hyphens, so padding,
+     *     control or format characters that a lenient PSR-7 implementation leaves in it do not hide
+     *     which header it is
+     */
+    private static function plainHeaderName($name)
+    {
+        $plain = "";
+        foreach (str_split(strtolower((string)$name)) as $character) {
+            if (($character >= "a" && $character <= "z") || ($character >= "0" && $character <= "9")
+                || $character === "-") {
+                $plain .= $character;
+            }
+        }
+        return $plain;
     }
 }

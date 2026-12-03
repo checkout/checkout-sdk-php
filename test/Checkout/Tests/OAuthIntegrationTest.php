@@ -76,7 +76,7 @@ class OAuthIntegrationTest extends SandboxTestFixture
                 ->build();
             $this->fail("shouldn't get here");
         } catch (Exception $e) {
-            $this->assertEquals("Client error: `POST https://access.sandbox.checkout.com/connect/token` resulted in a `400 Bad Request` response:\n{\"error\":\"invalid_client\"}\n", $e->getMessage());
+            $this->assertEquals("OAuth token request failed with status 400 (invalid_client)", $e->getMessage());
         }
     }
 
@@ -94,7 +94,10 @@ class OAuthIntegrationTest extends SandboxTestFixture
                 ->build();
             $this->fail("shouldn't get here");
         } catch (Exception $e) {
-            $this->assertTrue(strpos($e->getMessage(), "cURL error 6: Could not resolve host: test.checkout.com") !== false);
+            $this->assertEquals(
+                "OAuth token request failed: GuzzleHttp\\Exception\\ConnectException (cURL error 6)",
+                $e->getMessage()
+            );
         }
     }
 

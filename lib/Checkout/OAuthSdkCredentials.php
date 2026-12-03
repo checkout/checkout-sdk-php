@@ -4,7 +4,6 @@ namespace Checkout;
 
 use DateInterval;
 use DateTime;
-use Exception;
 
 class OAuthSdkCredentials implements SdkCredentialsInterface
 {
@@ -16,6 +15,19 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
      */
     private static $maxExpiresInSeconds = 31536000;
 
+    /**
+     * Error codes of a token error response (RFC 6749, section 5.2). A private static property
+     * rather than a constant, because PHP 5.6 has no constant visibility.
+     */
+    private static $oauthErrorCodes = array(
+        "invalid_request",
+        "invalid_client",
+        "invalid_grant",
+        "unauthorized_client",
+        "unsupported_grant_type",
+        "invalid_scope",
+    );
+
     private $client;
     private $clientId;
     private $clientSecret;
@@ -25,14 +37,16 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
 
     /**
      * @param HttpClientBuilderInterface $httpClientBuilder
-     * @param $clientId
-     * @param $clientSecret
-     * @param $authorizationUri
+     * @param string $clientId
+     * @param string $clientSecret
+     * @param string $authorizationUri
      * @param array $scopes
      */
     public function __construct(
+        #[\SensitiveParameter]
         HttpClientBuilderInterface $httpClientBuilder,
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret,
         $authorizationUri,
         array                      $scopes
@@ -46,17 +60,19 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
 
     /**
      * @param HttpClientBuilderInterface $httpClientBuilder
-     * @param $clientId
-     * @param $clientSecret
-     * @param $authorizationUri
+     * @param string $clientId
+     * @param string $clientSecret
+     * @param string $authorizationUri
      * @param array $scopes
      * @return OAuthSdkCredentials
      * @throws CheckoutAuthorizationException
      * @throws CheckoutException
      */
     public static function init(
+        #[\SensitiveParameter]
         HttpClientBuilderInterface $httpClientBuilder,
         $clientId,
+        #[\SensitiveParameter]
         $clientSecret,
         $authorizationUri,
         array                      $scopes
@@ -109,10 +125,14 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
                     "scope" => implode(" ", $this->scopes)
                 ]
             ]);
-        } catch (Exception $e) {
-            throw new CheckoutException($e->getMessage());
+            // A body that is not text is treated as no body (CheckoutUtils::contentsOf).
+            $contents = CheckoutUtils::contentsOf($response->getBody());
+            $body = $contents === null ? null : json_decode($contents, true);
+        } catch (\Exception $e) {
+            throw new CheckoutException(self::tokenFailureMessage($e));
+        } catch (\Throwable $e) {
+            throw new CheckoutException(self::tokenFailureMessage($e));
         }
-        $body = json_decode((string)$response->getBody(), true);
         if (!self::isValidTokenResponse($body)) {
             throw CheckoutAuthorizationException::invalidAccessTokenResponse();
         }
@@ -120,6 +140,30 @@ class OAuthSdkCredentials implements SdkCredentialsInterface
         $expirationDate->add(new DateInterval("PT" . (int)$body["expires_in"] . "S"));
         $this->accessToken = new OAuthAccessToken($body["access_token"], $expirationDate);
         return $this->accessToken;
+    }
+
+    /**
+     * @param \Throwable|\Exception $failure the failure (untyped: PHP 5.6 has no Throwable)
+     * @return string the status and, when the server sent one, the standard OAuth error code of a
+     *     failed token request; otherwise a description of the failure. No text of the response or
+     *     of another library is copied.
+     */
+    private static function tokenFailureMessage(
+        #[\SensitiveParameter]
+        $failure
+    ) {
+        $response = CheckoutUtils::responseOf($failure);
+        $status = CheckoutUtils::statusOf($response);
+        if ($status === null) {
+            return "OAuth token request failed: " . CheckoutUtils::describeFailure($failure);
+        }
+        $message = "OAuth token request failed with status " . $status;
+        $body = json_decode((string)CheckoutUtils::bodyOf($response), true);
+        $error = is_array($body) && isset($body["error"]) ? $body["error"] : null;
+        if (is_string($error) && in_array($error, self::$oauthErrorCodes, true)) {
+            $message .= " (" . $error . ")";
+        }
+        return $message;
     }
 
     /**

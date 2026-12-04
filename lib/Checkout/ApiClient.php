@@ -257,11 +257,12 @@ class ApiClient
         #[\SensitiveParameter]
         $failure
     ) {
-        $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($failure));
+        $description = CheckoutUtils::describeFailure($failure);
+        $this->logger->error($path . " error: " . $description);
         if ($failure instanceof RequestException) {
             return CheckoutApiException::from($failure);
         }
-        return new CheckoutApiException(CheckoutUtils::describeFailure($failure));
+        return new CheckoutApiException($description);
     }
 
     /**
@@ -299,11 +300,13 @@ class ApiClient
         if (!empty($idempotencyKey)) {
             $headers["Cko-Idempotency-Key"] = $idempotencyKey;
         }
-        // Every header value, Authorization included, is checked here once. Anything but a clean
-        // "no match" (a PCRE error returns false) is refused.
+        // Every header value, Authorization included, is checked here once. A value that is not
+        // scalar is refused before the cast: below PHP 8, casting an object without __toString is
+        // a fatal error no catch can handle, and the HTTP client refuses objects and arrays anyway.
+        // Anything but a clean "no match" (a PCRE error returns false) is refused.
         foreach ($headers as $value) {
             foreach (is_array($value) ? $value : array($value) as $item) {
-                if (preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string)$item) !== 0) {
+                if (!is_scalar($item) || preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', (string)$item) !== 0) {
                     throw new CheckoutArgumentException("Invalid header value");
                 }
             }

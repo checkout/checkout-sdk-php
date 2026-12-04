@@ -190,11 +190,12 @@ abstract class SandboxTestFixture extends TestCase
 
     /**
      * @param callable $func
-     * @param callable|null $predicate
+     * @param callable|null $predicate untyped: PHP 5.6 cannot declare a nullable type, and an
+     *     implicitly nullable one is deprecated from PHP 8.4
      * @param int $timeout
      * @return mixed
      */
-    protected function retriable(callable $func, callable $predicate = null, $timeout = 2)
+    protected function retriable(callable $func, $predicate = null, $timeout = 2)
     {
         $currentAttempt = 1;
         $maxAttempts = 10;

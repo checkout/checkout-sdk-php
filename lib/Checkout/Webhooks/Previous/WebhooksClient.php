@@ -47,8 +47,11 @@ class WebhooksClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function registerWebhook(WebhookRequest $webhookRequest, $idempotencyKey = null)
-    {
+    public function registerWebhook(
+        #[\SensitiveParameter]
+        WebhookRequest $webhookRequest,
+        $idempotencyKey = null
+    ) {
         return $this->apiClient->post(self::WEBHOOKS_PATH, $webhookRequest, $this->sdkAuthorization(), $idempotencyKey);
     }
 
@@ -59,8 +62,11 @@ class WebhooksClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function updateWebhook($webhookId, WebhookRequest $webhookRequest)
-    {
+    public function updateWebhook(
+        $webhookId,
+        #[\SensitiveParameter]
+        WebhookRequest $webhookRequest
+    ) {
         return $this->apiClient->put($this->buildPath(
             self::WEBHOOKS_PATH,
             $this->encodePathSegment($webhookId)
@@ -74,8 +80,11 @@ class WebhooksClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function patchWebhook($webhookId, WebhookRequest $webhookRequest)
-    {
+    public function patchWebhook(
+        $webhookId,
+        #[\SensitiveParameter]
+        WebhookRequest $webhookRequest
+    ) {
         return $this->apiClient->patch($this->buildPath(
             self::WEBHOOKS_PATH,
             $this->encodePathSegment($webhookId)

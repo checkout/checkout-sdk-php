@@ -47,8 +47,13 @@ final class CheckoutApi extends CheckoutApmApi
 
     private $paymentSessionsClient;
 
-    public function __construct(CheckoutConfiguration $configuration)
-    {
+    /**
+     * @param CheckoutConfiguration $configuration
+     */
+    public function __construct(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         $baseApiClient = $this->getBaseApiClient($configuration);
         parent::__construct($baseApiClient, $configuration);
         $this->tokensClient = new TokensClient($baseApiClient, $configuration);
@@ -247,8 +252,10 @@ final class CheckoutApi extends CheckoutApmApi
      * @param CheckoutConfiguration $configuration
      * @return ApiClient
      */
-    private function getBaseApiClient(CheckoutConfiguration $configuration)
-    {
+    private function getBaseApiClient(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         $baseUri = $configuration->getEnvironment()->getBaseUri();
         $subdomain = $configuration->getEnvironmentSubdomain();
 
@@ -262,8 +269,10 @@ final class CheckoutApi extends CheckoutApmApi
      * @param CheckoutConfiguration $configuration
      * @return ApiClient
      */
-    private function getFilesApiClient(CheckoutConfiguration $configuration)
-    {
+    private function getFilesApiClient(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         return new ApiClient($configuration, $configuration->getEnvironment()->getFilesBaseUri());
     }
 
@@ -271,8 +280,10 @@ final class CheckoutApi extends CheckoutApmApi
      * @param CheckoutConfiguration $configuration
      * @return ApiClient
      */
-    private function getTransfersApiClient(CheckoutConfiguration $configuration)
-    {
+    private function getTransfersApiClient(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         return new ApiClient($configuration, $configuration->getEnvironment()->getTransfersUri());
     }
 
@@ -280,8 +291,10 @@ final class CheckoutApi extends CheckoutApmApi
      * @param CheckoutConfiguration $configuration
      * @return ApiClient
      */
-    private function getBalancesApiClient(CheckoutConfiguration $configuration)
-    {
+    private function getBalancesApiClient(
+        #[\SensitiveParameter]
+        CheckoutConfiguration $configuration
+    ) {
         return new ApiClient($configuration, $configuration->getEnvironment()->getBalancesUri());
     }
 }

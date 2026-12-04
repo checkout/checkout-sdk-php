@@ -9,13 +9,17 @@ abstract class AbstractStaticKeysCheckoutSdkBuilder extends AbstractCheckoutSdkB
     protected $secretKey = null;
 
     /**
-     * @param string $key
+     * @param string|object $key the secret key, a string or an object with __toString
      * @param string $secretKeyPattern
-     * @throws CheckoutArgumentException
+     * @throws CheckoutArgumentException when the key is not text or does not match the pattern
      */
-    protected function validateSecretKey($key, $secretKeyPattern)
-    {
-        if ($this->validKey($secretKeyPattern, $key)) {
+    protected function validateSecretKey(
+        #[\SensitiveParameter]
+        $key,
+        $secretKeyPattern
+    ) {
+        $isText = is_string($key) || (is_object($key) && method_exists($key, "__toString"));
+        if ($isText && $this->validKey($secretKeyPattern, (string)$key)) {
             return;
         }
         throw new CheckoutArgumentException("invalid secret key");
@@ -37,12 +41,27 @@ abstract class AbstractStaticKeysCheckoutSdkBuilder extends AbstractCheckoutSdkB
         throw new CheckoutArgumentException("invalid public key");
     }
 
-    private function validKey($pattern, $key)
-    {
+    /**
+     * @param string $pattern
+     * @param string $key
+     * @return int|false 1 when the key matches the pattern
+     */
+    private function validKey(
+        $pattern,
+        #[\SensitiveParameter]
+        $key
+    ) {
         return preg_match($pattern, $key);
     }
 
     abstract protected function publicKey($publicKey);
 
-    abstract protected function secretKey($secretKey);
+    /**
+     * @param string|object $secretKey the secret key, a string or an object with __toString
+     * @return $this
+     */
+    abstract protected function secretKey(
+        #[\SensitiveParameter]
+        $secretKey
+    );
 }

@@ -142,7 +142,8 @@ class CheckoutUtils
     }
 
     /**
-     * The whole body of a response, read from the start. For internal use by the SDK.
+     * The body of a response: all of it when the stream is seekable, otherwise what remains
+     * unread. For internal use by the SDK.
      *
      * @internal
      * @param ResponseInterface|null $response the response to read, if any

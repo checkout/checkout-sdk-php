@@ -4,8 +4,8 @@ namespace Checkout\Tests;
 
 use Checkout\CheckoutApiException;
 use Checkout\CheckoutSdk;
+use Checkout\Common\AmountAllocations;
 use Checkout\Common\Currency;
-use Checkout\Common\MarketplaceData;
 use Checkout\Environment;
 use Checkout\Payments\Request\PaymentRequest;
 use Checkout\Payments\Request\Source\RequestCardSource;
@@ -44,8 +44,12 @@ class OAuthIntegrationTest extends SandboxTestFixture
         $paymentIndividualSender->last_name = "Test";
         $paymentIndividualSender->address = $this->getAddress();
 
-        $marketplace = new MarketplaceData();
-        $marketplace->sub_entity_id = "ent_ocw5i74vowfg2edpy66izhts2u";
+        // The OAuth client's entity must allocate the payment to a sub-entity; the sandbox refuses
+        // the former marketplace object (marketplace_not_supported) and a payment without an
+        // allocation (amount_allocations_required).
+        $allocation = new AmountAllocations();
+        $allocation->id = "ent_ocw5i74vowfg2edpy66izhts2u";
+        $allocation->amount = 10;
 
         $paymentRequest = new PaymentRequest();
         $paymentRequest->source = $requestCardSource;
@@ -54,8 +58,8 @@ class OAuthIntegrationTest extends SandboxTestFixture
         $paymentRequest->amount = 10;
         $paymentRequest->currency = Currency::$EUR;
         $paymentRequest->processing_channel_id = "pc_a6dabcfa2o3ejghb3sjuotdzzy";
-        $paymentRequest->marketplace = $marketplace;
         $paymentRequest->sender = $paymentIndividualSender;
+        $paymentRequest->amount_allocations = array($allocation);
 
         $paymentResponse = $this->checkoutApi->getPaymentsClient()->requestPayment($paymentRequest);
 

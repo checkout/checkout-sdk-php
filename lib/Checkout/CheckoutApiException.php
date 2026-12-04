@@ -8,8 +8,9 @@ use Psr\Http\Message\ResponseInterface;
 class CheckoutApiException extends CheckoutException
 {
     /**
-     * @var array|null the decoded JSON body of the response; an empty array when there is no
-     *     response or its body cannot be read, null when the body is not JSON
+     * @var array|string|int|float|bool|null the decoded JSON body of the response, usually an
+     *     array (a JSON scalar decodes to its value); an empty array when there is no response or
+     *     its body cannot be read, null when the body is not JSON
      */
     public $error_details;
     /**
@@ -20,7 +21,8 @@ class CheckoutApiException extends CheckoutException
 
     /**
      * @param RequestException $requestException a failed request of the HTTP client
-     * @return CheckoutApiException with the status in its message (0 when there is none), the
+     * @return CheckoutApiException with the response status in its message, or the failure's own
+     *     code when there is no readable response (0 for the HTTP client's own errors), the
      *     response body in error_details and the response metadata in http_metadata
      */
     public static function from(

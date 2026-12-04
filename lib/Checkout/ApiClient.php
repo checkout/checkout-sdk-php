@@ -212,11 +212,12 @@ class ApiClient
             ]);
             return $this->getResponseContents($response);
         } catch (\Throwable $e) {
-            $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($e));
+            $description = CheckoutUtils::describeFailure($e);
+            $this->logger->error($path . " error: " . $description);
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException(CheckoutUtils::describeFailure($e));
+            throw new CheckoutApiException($description);
         }
     }
 
@@ -249,11 +250,12 @@ class ApiClient
             ]);
             return $this->getResponseContents($response);
         } catch (\Throwable $e) {
-            $this->logger->error($path . " error: " . CheckoutUtils::describeFailure($e));
+            $description = CheckoutUtils::describeFailure($e);
+            $this->logger->error($path . " error: " . $description);
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
-            throw new CheckoutApiException(CheckoutUtils::describeFailure($e));
+            throw new CheckoutApiException($description);
         }
     }
 

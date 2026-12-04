@@ -129,7 +129,8 @@ class CheckoutUtils
     }
 
     /**
-     * The whole body of a response, read from the start. For internal use by the SDK.
+     * The body of a response: all of it when the stream is seekable, otherwise what remains
+     * unread. For internal use by the SDK.
      *
      * @internal
      * @param ResponseInterface|null $response the response to read, if any
@@ -150,7 +151,8 @@ class CheckoutUtils
     }
 
     /**
-     * The whole text of a stream, read from the start. For internal use by the SDK.
+     * The text of a stream: all of it when the stream is seekable, otherwise what remains
+     * unread. For internal use by the SDK.
      *
      * Read with rewind() and getContents(), not __toString(): an exception thrown inside
      * __toString() cannot be caught before PHP 7.4, on the lines that share this code.

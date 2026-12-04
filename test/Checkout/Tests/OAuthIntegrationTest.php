@@ -5,7 +5,6 @@ namespace Checkout\Tests;
 use Checkout\CheckoutApiException;
 use Checkout\CheckoutSdk;
 use Checkout\Common\Currency;
-use Checkout\Common\MarketplaceData;
 use Checkout\Environment;
 use Checkout\Payments\Request\PaymentRequest;
 use Checkout\Payments\Request\Source\RequestCardSource;
@@ -44,9 +43,6 @@ class OAuthIntegrationTest extends SandboxTestFixture
         $paymentIndividualSender->last_name = "Test";
         $paymentIndividualSender->address = $this->getAddress();
 
-        $marketplace = new MarketplaceData();
-        $marketplace->sub_entity_id = "ent_ocw5i74vowfg2edpy66izhts2u";
-
         $paymentRequest = new PaymentRequest();
         $paymentRequest->source = $requestCardSource;
         $paymentRequest->capture = false;
@@ -54,7 +50,6 @@ class OAuthIntegrationTest extends SandboxTestFixture
         $paymentRequest->amount = 10;
         $paymentRequest->currency = Currency::$EUR;
         $paymentRequest->processing_channel_id = "pc_a6dabcfa2o3ejghb3sjuotdzzy";
-        $paymentRequest->marketplace = $marketplace;
         $paymentRequest->sender = $paymentIndividualSender;
 
         $paymentResponse = $this->checkoutApi->getPaymentsClient()->requestPayment($paymentRequest);

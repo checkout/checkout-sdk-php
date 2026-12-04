@@ -11,8 +11,11 @@ abstract class AbstractStaticKeysSdkCredentials implements SdkCredentialsInterfa
      * @param string|null $secretKey
      * @param string|null $publicKey
      */
-    public function __construct($secretKey, $publicKey)
-    {
+    public function __construct(
+        #[\SensitiveParameter]
+        $secretKey,
+        $publicKey
+    ) {
         $this->publicKey = $publicKey;
         $this->secretKey = $secretKey;
     }

@@ -23,6 +23,7 @@ final class CheckoutConfiguration
      * @param LoggerInterface $logger
      */
     public function __construct(
+        #[\SensitiveParameter]
         SdkCredentialsInterface    $sdkCredentials,
         Environment                $environment,
         HttpClientBuilderInterface $httpClientBuilder,

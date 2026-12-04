@@ -17,8 +17,12 @@ class OAuthAccessToken
      * @param string $tokenType
      * @param DateTime $expirationDate
      */
-    public function __construct($token, $tokenType, DateTime $expirationDate)
-    {
+    public function __construct(
+        #[\SensitiveParameter]
+        $token,
+        $tokenType,
+        DateTime $expirationDate
+    ) {
         $this->token = $token;
         $this->tokenType = $tokenType;
         $this->expirationDate = $expirationDate;

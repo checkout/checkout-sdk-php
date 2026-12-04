@@ -29,8 +29,10 @@ class ForwardClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function forwardAnApiRequest(ForwardRequest $forwardRequest)
-    {
+    public function forwardAnApiRequest(
+        #[\SensitiveParameter]
+        ForwardRequest $forwardRequest
+    ) {
         return $this->apiClient->post(
             $this->buildPath(self::FORWARD_PATH),
             $forwardRequest,

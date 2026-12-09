@@ -485,6 +485,11 @@ class ErrorHandlingTest extends MockeryTestCase
             "line feed" => self::IDEMPOTENCY_KEY . "\n",
             "line break and space" => self::IDEMPOTENCY_KEY . "\r\n X: y",
             "NUL" => self::IDEMPOTENCY_KEY . "\0",
+            // Not scalar: refused before the cast, which below PHP 8 is a fatal error for an object
+            // without __toString; the HTTP client refuses any object or nested list.
+            "object without text" => new \stdClass(),
+            "object with text" => new ErrorHandlingStringableKey(self::IDEMPOTENCY_KEY, 0),
+            "nested list" => array(array(self::IDEMPOTENCY_KEY)),
         ];
     }
 

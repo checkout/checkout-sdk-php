@@ -25,7 +25,9 @@ final class EnvironmentSubdomain
         $apiUrl = $environment->getBaseUri();
         $newEnvironment = $apiUrl;
 
-        $regex = '/^[0-9a-z]+$/';
+        // The D modifier anchors $ to the very end of the subject, so a value with a trailing
+        // newline is not accepted as a subdomain.
+        $regex = '/^[0-9a-z]+$/D';
         if (preg_match($regex, $subdomain)) {
             $urlParts = parse_url($apiUrl);
             $newHost = $subdomain . '.' . $urlParts['host'];

@@ -27,6 +27,19 @@ class JsonSerializerTest extends TestCase
         $this->assertEquals($expected, $serializer->serialize($input));
     }
 
+    public function testSerializeThrowsWhenBodyIsNotValidUtf8()
+    {
+        $serializer = new JsonSerializer();
+        $input = [
+            // "José" encoded as ISO-8859-1, not valid UTF-8
+            'name' => "Jos\xE9",
+            'age' => 30
+        ];
+
+        $this->expectException(\JsonException::class);
+        $serializer->serialize($input);
+    }
+
     public function testSerializeWithDateTime()
     {
         $serializer = new JsonSerializer();

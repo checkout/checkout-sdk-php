@@ -6,7 +6,7 @@ namespace Checkout\Payments\Sessions;
  * The type of payment method that can be enabled or disabled for a payment session.
  *
  * This is a consolidated list covering every payment method the Flow API accepts for
- * enabled_payment_methods / disabled_payment_methods. Constants marked @deprecated are no
+ * enabled_payment_methods / disabled_payment_methods. Properties marked @deprecated are no
  * longer part of the specification but are kept for backward compatibility.
  */
 class PaymentMethodsType
@@ -18,12 +18,14 @@ class PaymentMethodsType
     public $BANCONTACT = "bancontact";
     public $BENEFIT = "benefit";
     public $BIZUM = "bizum";
+    public $BLIK = "blik";
     public $CARD = "card";
     public $DANA = "dana";
     public $EPS = "eps";
 
     /**
-     * @deprecated No longer part of the specification.
+     * @deprecated No longer part of the specification. There is no replacement. Will be removed in the next
+     *     major version.
      */
     public $GIROPAY = "giropay";
     public $GCASH = "gcash";
@@ -50,11 +52,13 @@ class PaymentMethodsType
     public $SEPA = "sepa";
 
     /**
-     * @deprecated No longer part of the specification.
+     * @deprecated No longer part of the specification. There is no replacement. Will be removed in the next
+     *     major version.
      */
     public $SOFORT = "sofort";
     public $STCPAY = "stcpay";
     public $STORED_CARD = "stored_card";
+    public $SWISH = "swish";
     public $TABBY = "tabby";
     public $TAMARA = "tamara";
     public $TNG = "tng";

@@ -60,9 +60,9 @@ class PaymentSessionsRequest
     public $billing_descriptor;
 
     /**
-     * A reference you can use to identify the payment. For example, an order number. - For Amex payments, this must
-     * be at most 30 characters. - For Benefit payments, the reference must be a unique alphanumeric value. - For
-     * iDEAL payments, the reference is required and must be an alphanumeric value with a 35-character limit.
+     * A reference you can use to identify the payment. For example, an order number. For Amex payments, this must be
+     * at most 30 characters. For Benefit payments, the reference must be a unique alphanumeric value. For iDEAL
+     * payments, the reference is required and must be an alphanumeric value with a 35-character limit.
      * [Optional]
      * max 50 characters
      * @var string
@@ -135,7 +135,7 @@ class PaymentSessionsRequest
      * Specifies which payment method options to present to the customer. The values in this field override any
      * equivalent values in `disabled_payment_methods`.
      * [Optional]
-     * @var array of PaymentMethodsType
+     * @var string[] values of PaymentMethodsType
      */
     public $enabled_payment_methods;
 
@@ -144,7 +144,7 @@ class PaymentSessionsRequest
      * in this field and in `enabled_payment_methods`, the `disabled_payment_methods` value will be overridden. Any
      * payment method options not explicitly specified in this field will be presented to the customer by default.
      * [Optional]
-     * @var array of PaymentMethodsType
+     * @var string[] values of PaymentMethodsType
      */
     public $disabled_payment_methods;
 
@@ -153,7 +153,7 @@ class PaymentSessionsRequest
      * [Optional]
      * min 1 items
      * max 1000 items
-     * @var array of Checkout\Payments\Product
+     * @var \Checkout\Payments\Product[]
      */
     public $items;
 
@@ -162,7 +162,7 @@ class PaymentSessionsRequest
      * [Optional]
      * min 1 items
      * max 50 items
-     * @var array values of AmountAllocations
+     * @var \Checkout\Common\AmountAllocations[]
      */
     public $amount_allocations;
 
@@ -272,7 +272,8 @@ class PaymentSessionsRequest
      * [Optional]
      * Format: ipv4
      * max 45 characters
-     * @deprecated
+     * @deprecated Deprecated in the API. Retained for backwards compatibility. There is no replacement. Will be
+     *     removed in the next major version.
      * @var string
      */
     public $ip_address;

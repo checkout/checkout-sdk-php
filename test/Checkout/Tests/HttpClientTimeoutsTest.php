@@ -42,7 +42,6 @@ class HttpClientTimeoutsTest extends MockeryTestCase
     private static function clientOf(AbstractCheckoutSdkBuilder $sdkBuilder)
     {
         $property = new ReflectionProperty(AbstractCheckoutSdkBuilder::class, 'httpClientBuilder');
-        $property->setAccessible(true);
         return $property->getValue($sdkBuilder)->getClient();
     }
 

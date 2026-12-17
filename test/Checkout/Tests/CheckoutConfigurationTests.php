@@ -78,8 +78,16 @@ class CheckoutConfigurationTests extends MockeryTestCase
             ["abc", "https://abc.api.sandbox.checkout.com/", "https://abc.access.sandbox.checkout.com/connect/token"],
             ["abc1", "https://abc1.api.sandbox.checkout.com/", "https://abc1.access.sandbox.checkout.com/connect/token"],
             ["12345domain", "https://12345domain.api.sandbox.checkout.com/", "https://12345domain.access.sandbox.checkout.com/connect/token"],
-            ["pl-vkuhvk4v", "https://pl-vkuhvk4v.api.sandbox.checkout.com/", "https://pl-vkuhvk4v.access.sandbox.checkout.com/connect/token"],
-            ["pl-abc123", "https://pl-abc123.api.sandbox.checkout.com/", "https://pl-abc123.access.sandbox.checkout.com/connect/token"],
+            [
+                "pl-vkuhvk4v",
+                "https://pl-vkuhvk4v.api.sandbox.checkout.com/",
+                "https://vkuhvk4v.access.sandbox.checkout.com/connect/token"
+            ],
+            [
+                "pl-abc123",
+                "https://pl-abc123.api.sandbox.checkout.com/",
+                "https://abc123.access.sandbox.checkout.com/connect/token"
+            ],
         ];
     }
 
@@ -129,6 +137,29 @@ class CheckoutConfigurationTests extends MockeryTestCase
         $this->assertEquals(Environment::production(), $configuration->getEnvironment());
         $this->assertEquals("https://1234prod.api.checkout.com/", $configuration->getEnvironmentSubdomain()->getBaseUri());
         $this->assertEquals("https://1234prod.access.checkout.com/connect/token", $configuration->getEnvironmentSubdomain()->getAuthorizationUri());
+    }
+
+    /**
+     * @dataProvider validProductionSubdomainProvider
+     */
+    public function testShouldCreateProductionUrlsWithSubdomain($subdomain, $expectedApiUrl, $expectedAuthUrl)
+    {
+        $environmentSubdomain = new EnvironmentSubdomain(Environment::production(), $subdomain);
+
+        $this->assertEquals($expectedApiUrl, $environmentSubdomain->getBaseUri());
+        $this->assertEquals($expectedAuthUrl, $environmentSubdomain->getAuthorizationUri());
+    }
+
+    public function validProductionSubdomainProvider()
+    {
+        return [
+            ["vkuhvk4v", "https://vkuhvk4v.api.checkout.com/", "https://vkuhvk4v.access.checkout.com/connect/token"],
+            [
+                "pl-vkuhvk4v",
+                "https://pl-vkuhvk4v.api.checkout.com/",
+                "https://vkuhvk4v.access.checkout.com/connect/token"
+            ],
+        ];
     }
 
     public function testEnvironmentSandboxHasCorrectForwardAndIdentityUrls()

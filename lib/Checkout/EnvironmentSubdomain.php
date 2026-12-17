@@ -2,6 +2,13 @@
 
 namespace Checkout;
 
+/**
+ * The merchant-specific API and OAuth token URLs built from a subdomain, typically the
+ * first 8 characters of the client ID excluding the cli_ prefix. A Private Link
+ * subdomain keeps its pl- prefix on the API host only: AWS PrivateLink covers the API
+ * domain, so the OAuth token URL uses the subdomain without pl-.
+ * See https://api-reference.checkout.com/#section/Base-URLs
+ */
 final class EnvironmentSubdomain
 {
     /**
@@ -15,25 +22,11 @@ final class EnvironmentSubdomain
     private $authorizationUri;
 
     /**
-     * @param Environment $environment
-     * @param $subdomain
-     * @throws CheckoutArgumentException
-     */
-    public function __construct(Environment $environment, $subdomain)
-    {
-        $this->baseUri = $this->createUrlWithSubdomain($environment->getBaseUri(), $subdomain);
-        $this->authorizationUri = $this->createUrlWithSubdomain($environment->getAuthorizationUri(), $subdomain);
-    }
-
-    /**
-     * Applies subdomain transformation to any given URL, prepending the subdomain to the host.
-     *
-     * @param string $originalUrl the original URL to transform
-     * @param string $subdomain the subdomain to prepend
-     * @return string the transformed URL with subdomain
+     * @param Environment $environment the environment whose API and OAuth token URLs get the subdomain
+     * @param string $subdomain the merchant-specific subdomain, optionally with the Private Link pl- prefix
      * @throws CheckoutArgumentException if the subdomain is not a valid merchant-specific subdomain
      */
-    private function createUrlWithSubdomain($originalUrl, $subdomain)
+    public function __construct(Environment $environment, $subdomain)
     {
         if ($subdomain === null || !preg_match(self::SUBDOMAIN_PATTERN, $subdomain)) {
             throw new CheckoutArgumentException(
@@ -42,6 +35,33 @@ final class EnvironmentSubdomain
             );
         }
 
+        $this->baseUri = $this->createUrlWithSubdomain($environment->getBaseUri(), $subdomain);
+        $this->authorizationUri = $this->createUrlWithSubdomain(
+            $environment->getAuthorizationUri(),
+            $this->withoutPrivateLinkPrefix($subdomain)
+        );
+    }
+
+    /**
+     * Private Link covers the API host only, so the OAuth token host never takes the pl- prefix.
+     *
+     * @param string $subdomain a validated subdomain
+     * @return string the subdomain without a leading pl-
+     */
+    private function withoutPrivateLinkPrefix($subdomain)
+    {
+        return strpos($subdomain, 'pl-') === 0 ? substr($subdomain, 3) : $subdomain;
+    }
+
+    /**
+     * Applies subdomain transformation to any given URL, prepending the subdomain to the host.
+     *
+     * @param string $originalUrl the original URL to transform
+     * @param string $subdomain the validated subdomain to prepend
+     * @return string the transformed URL with subdomain
+     */
+    private function createUrlWithSubdomain($originalUrl, $subdomain)
+    {
         $urlParts = parse_url($originalUrl);
         $newHost = $subdomain . '.' . $urlParts['host'];
 
@@ -57,7 +77,7 @@ final class EnvironmentSubdomain
     }
 
     /**
-     * @return string
+     * @return string the API base URL with the subdomain as given, including a Private Link pl- prefix
      */
     public function getBaseUri()
     {
@@ -65,7 +85,8 @@ final class EnvironmentSubdomain
     }
 
     /**
-     * @return string
+     * @return string the OAuth token URL; a Private Link pl- prefix applies to the API host only, so
+     *     this URL uses the subdomain without it
      */
     public function getAuthorizationUri()
     {

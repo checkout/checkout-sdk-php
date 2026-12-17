@@ -26,6 +26,10 @@ class CheckoutOAuthSdkBuilder extends AbstractCheckoutSdkBuilder
     }
 
     /**
+     * Overrides the OAuth token URL. By default it is derived from the environment subdomain,
+     * without a Private Link pl- prefix. It cannot be combined with environmentSubdomain();
+     * use it with useLegacyDomain() for a custom token host.
+     *
      * @param string $authorizationUri
      * @return $this
      */

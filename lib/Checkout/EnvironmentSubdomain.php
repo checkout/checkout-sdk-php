@@ -16,7 +16,12 @@ final class EnvironmentSubdomain
      * newline (for example one read from a file) is rejected instead of producing a
      * malformed URL downstream.
      */
-    const SUBDOMAIN_PATTERN = '/^(?:pl-)?[a-z0-9]+$/D';
+    const SUBDOMAIN_PATTERN = '/^(?:' . self::PRIVATE_LINK_PREFIX . ')?[a-z0-9]+$/D';
+
+    /**
+     * The Private Link prefix, which applies to the API host only.
+     */
+    private const PRIVATE_LINK_PREFIX = 'pl-';
 
     private $baseUri;
     private $authorizationUri;
@@ -50,7 +55,9 @@ final class EnvironmentSubdomain
      */
     private function withoutPrivateLinkPrefix($subdomain)
     {
-        return strpos($subdomain, 'pl-') === 0 ? substr($subdomain, 3) : $subdomain;
+        return strpos($subdomain, self::PRIVATE_LINK_PREFIX) === 0
+            ? substr($subdomain, strlen(self::PRIVATE_LINK_PREFIX))
+            : $subdomain;
     }
 
     /**

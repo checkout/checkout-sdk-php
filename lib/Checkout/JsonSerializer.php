@@ -34,6 +34,7 @@ class JsonSerializer
     /**
      * @param mixed $body
      * @return string
+     * @throws \JsonException when the body cannot be encoded, e.g. a string is not valid UTF-8
      */
     public function serialize($body)
     {
@@ -41,7 +42,7 @@ class JsonSerializer
             is_array($body)
                 ? $this->normalize($body, null)
                 : $this->normalizeObject($body),
-            JSON_UNESCAPED_SLASHES
+            JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
         );
     }
 

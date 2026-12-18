@@ -59,6 +59,12 @@ Note: sandbox keys have a `sbox_` or `test_` identifier, for Default and Previou
 
 If you don't have your own API keys, you can sign up for a test account [here](https://www.checkout.com/get-test-account).
 
+### Subdomain value
+
+`environmentSubdomain` takes your merchant-specific subdomain: the first 8 characters of your client ID (excluding `cli_`). For example, if your client ID is `cli_vkuhvk4vjn2edkps7dfsq6emqm`, your subdomain is `vkuhvk4v` and the SDK sends requests to `https://vkuhvk4v.api.checkout.com`. See [Base URLs](https://api-reference.checkout.com/#section/Base-URLs) for further details.
+
+Private Link merchants use their `pl-` prefixed subdomain (for example `pl-vkuhvk4v`), which the SDK also accepts. The `pl-` prefix applies to the API host only: the OAuth token request goes to the environment token URL (for example `https://access.checkout.com/connect/token`).
+
 
 ### Default
 

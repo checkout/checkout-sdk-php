@@ -81,6 +81,8 @@ class CheckoutConfigurationTests extends MockeryTestCase
             ["abc", "https://abc.api.sandbox.checkout.com/"],
             ["abc1", "https://abc1.api.sandbox.checkout.com/"],
             ["12345domain", "https://12345domain.api.sandbox.checkout.com/"],
+            ["pl-abc123", "https://pl-abc123.api.sandbox.checkout.com/"],
+            ["plabc123", "https://plabc123.api.sandbox.checkout.com/"],
         ];
     }
 

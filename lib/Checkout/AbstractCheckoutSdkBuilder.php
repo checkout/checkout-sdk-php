@@ -47,7 +47,11 @@ abstract class AbstractCheckoutSdkBuilder
     }
 
     /**
-     * @param $subdomain
+     * Sets the merchant-specific subdomain, typically the first 8 characters of the client ID
+     * excluding the cli_ prefix. A Private Link pl- prefix applies to the API host only; the
+     * OAuth token request uses the subdomain without it.
+     *
+     * @param string $subdomain
      * @return $this
      */
     public function environmentSubdomain($subdomain)

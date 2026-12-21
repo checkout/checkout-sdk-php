@@ -267,9 +267,11 @@ class RequestBodyTest extends MockeryTestCase
 
     /**
      * Guard, unchanged behaviour: a multipart-shaped array given as a JSON body is refused by the HTTP
-     * client before any request.
+     * client before any request. Guzzle 7.11 and later also report an array "body" as deprecated, hence the
+     * legacy group: that notice is expected here and must not fail the run.
      *
      * @test
+     * @group legacy
      */
     public function multipartShapedArrayIsNeverSent()
     {

@@ -395,7 +395,19 @@ class ErrorHandlingTest extends MockeryTestCase
         return [
             "leading space" => " " . $key,
             "line break" => $key . "\r\n",
+            "line feed" => $key . "\n",
+            "line feed then more" => $key . "\nX",
+            "carriage return" => $key . "\r",
+            "trailing space" => $key . " ",
+            "tab inside" => substr($key, 0, 12) . "\t" . substr($key, 13),
             "NUL" => $key . "\0",
+            "DEL" => $key . "\x7F",
+            "NEL" => $key . "\u{0085}",
+            "line separator" => $key . "\u{2028}",
+            "right-to-left override" => "\u{202E}" . $key,
+            "non-ASCII letter inside" => substr($key, 0, 12) . "é" . substr($key, 14),
+            "full-width letter inside" => substr($key, 0, 12) . "\u{FF41}" . substr($key, 15),
+            "Latin-1 byte inside" => substr($key, 0, 12) . "\xE9" . substr($key, 13),
             "other platform" => $otherPlatform,
             "one character too long" => $key . "a",
             "array" => [$key],
@@ -403,21 +415,31 @@ class ErrorHandlingTest extends MockeryTestCase
     }
 
     /**
+     * A valid key followed by a line feed (a key read from a file) is refused when the SDK is built.
+     *
      * @test
      */
-    public function keyRefusedWhenTheRequestIsBuiltLeavesErrorsClean()
+    public function keyWithALineFeedIsRefusedWhenTheSdkIsBuilt()
     {
-        $api = $this->staticKeysApi([new Response(200, [], "{}")], self::SECRET_KEY . "\n");
+        // Built here, not through staticKeysApi(): that helper's frame takes the key as a string argument,
+        // which the exception's string form prints (assertErrorsClean skips test frames only when it
+        // reads trace arguments). The stringable case below passes an object, printed as Object(...).
+        $builder = CheckoutSdk::builder()->staticKeys()
+            ->useLegacyDomain()
+            ->secretKey(self::SECRET_KEY . "\n")
+            ->environment(Environment::sandbox())
+            ->httpClientBuilder($this->httpClient([new Response(200, [], "{}")]))
+            ->logger($this->logger());
 
-        $this->assertErrorsClean(function () use ($api) {
-            $api->getCustomersClient()->get("cus_123");
-        }, CheckoutApiException::class);
+        $this->assertErrorsClean(function () use ($builder) {
+            $builder->build();
+        }, CheckoutArgumentException::class);
     }
 
     /**
      * @test
      */
-    public function stringableKeyLeavesErrorsClean()
+    public function stringableKeyWithALineFeedIsRefusedWhenTheSdkIsBuilt()
     {
         $key = new class {
             public function __toString()
@@ -425,11 +447,204 @@ class ErrorHandlingTest extends MockeryTestCase
                 return ErrorHandlingTest::SECRET_KEY . "\n";
             }
         };
-        $api = $this->staticKeysApi([new Response(200, [], "{}")], $key);
 
-        $this->assertErrorsClean(function () use ($api) {
+        $this->assertErrorsClean(function () use ($key) {
+            $this->staticKeysApi([new Response(200, [], "{}")], $key);
+        }, CheckoutArgumentException::class);
+    }
+
+    /**
+     * A key object is read once: the key sent is the text that was checked, even when the object
+     * returns another text later.
+     *
+     * @test
+     * @dataProvider keysThatChangeAfterTheCheck
+     */
+    public function keyIsSentAsTheTextThatWasChecked(bool $previous, bool $public, string $key, string $suffix)
+    {
+        $object = new class ($key, $suffix) {
+            private $key;
+            private $suffix;
+            private $reads = 0;
+
+            public function __construct($key, $suffix)
+            {
+                $this->key = $key;
+                $this->suffix = $suffix;
+            }
+
+            public function __toString()
+            {
+                return $this->key . ($this->reads++ === 0 ? "" : $this->suffix);
+            }
+        };
+        $sent = [];
+        $client = $this->httpClient([function (RequestInterface $request) use (&$sent) {
+            $sent[] = $request;
+            return new Response(200, [], "{}");
+        }]);
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain();
+        if ($public) {
+            $builder->secretKey($previous ? self::PREVIOUS_SECRET_KEY : self::SECRET_KEY)->publicKey($object);
+        } else {
+            $builder->secretKey($object);
+        }
+        $api = $builder->environment(Environment::sandbox())->httpClientBuilder($client)->build();
+
+        if ($public) {
+            $api->getTokensClient()->requestCardToken(new \Checkout\Tokens\CardTokenRequest());
+        } else {
             $api->getCustomersClient()->get("cus_123");
+        }
+
+        $this->assertCount(1, $sent);
+        $this->assertSame(($previous ? "" : "Bearer ") . $key, $sent[0]->getHeaderLine("Authorization"));
+    }
+
+    public static function keysThatChangeAfterTheCheck()
+    {
+        $cases = [];
+        $keys = [
+            "default secret" => [false, false, self::SECRET_KEY],
+            "default public" => [false, true, "pk_sbox_zqpubzqpubzqpubzqpubzqpubzq"],
+            "previous secret" => [true, false, self::PREVIOUS_SECRET_KEY],
+            "previous public" => [true, true, "pk_test_00000000-0000-0000-0000-000000000000"],
+        ];
+        $suffixes = ["right-to-left override" => "\u{202E}", "no-break space" => "\u{00A0}", "extra letter" => "x"];
+        foreach ($keys as $name => $key) {
+            foreach ($suffixes as $suffixName => $suffix) {
+                $cases[$name . ", " . $suffixName] = array_merge($key, [$suffix]);
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * @test
+     * @dataProvider publicKeysThatAreNotText
+     */
+    public function publicKeyThatIsNotTextIsRefusedWhenTheSdkIsBuilt(bool $previous, $publicKey)
+    {
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()->secretKey(self::PREVIOUS_SECRET_KEY)
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain()->secretKey(self::SECRET_KEY);
+
+        try {
+            $builder->publicKey($publicKey)->environment(Environment::sandbox())->build();
+            $this->fail("expected " . CheckoutArgumentException::class);
+        } catch (CheckoutArgumentException $e) {
+            $this->assertSame("invalid public key", $e->getMessage());
+        }
+    }
+
+    public static function publicKeysThatAreNotText()
+    {
+        return [
+            "default, array" => [false, ["pk_sbox_zqpubzqpubzqpubzqpubzqpubzq"]],
+            "default, number" => [false, 5],
+            "previous, array" => [true, ["pk_test_00000000-0000-0000-0000-000000000000"]],
+            "previous, object without __toString" => [true, new \stdClass()],
+        ];
+    }
+
+    /**
+     * No public key (not set, null, false as getenv returns for an unset variable, or "") still builds.
+     *
+     * @test
+     * @dataProvider publicKeysThatMeanNone
+     */
+    public function emptyPublicKeyMeansNoPublicKey($publicKey)
+    {
+        $api = CheckoutSdk::builder()->staticKeys()->useLegacyDomain()
+            ->secretKey(self::SECRET_KEY)
+            ->publicKey($publicKey)
+            ->environment(Environment::sandbox())
+            ->build();
+
+        $this->assertNotNull($api);
+    }
+
+    public static function publicKeysThatMeanNone()
+    {
+        return ["null" => [null], "false" => [false], "empty" => [""]];
+    }
+
+    /**
+     * The header check still refuses a credential that did not go through a builder.
+     *
+     * @test
+     */
+    public function credentialWithALineFeedIsRefusedWhenTheRequestIsBuilt()
+    {
+        $sent = [];
+        $apiClient = new ApiClient(new CheckoutConfiguration(
+            $this->createMock(SdkCredentialsInterface::class),
+            Environment::sandbox(),
+            $this->httpClient([function (RequestInterface $request) use (&$sent) {
+                $sent[] = $request;
+                return new Response(200, [], "{}");
+            }]),
+            $this->logger()
+        ));
+
+        $this->assertErrorsClean(function () use ($apiClient) {
+            $apiClient->get(
+                "/customers/cus_123",
+                new SdkAuthorization(PlatformType::$default, ErrorHandlingTest::SECRET_KEY . "\n")
+            );
         }, CheckoutApiException::class);
+        $this->assertSame([], $sent);
+    }
+
+    /**
+     * @test
+     * @dataProvider publicKeysWithALineFeed
+     */
+    public function publicKeyWithALineFeedIsRefusedWhenTheSdkIsBuilt(bool $previous, string $publicKey)
+    {
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()->secretKey(self::PREVIOUS_SECRET_KEY)
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain()->secretKey(self::SECRET_KEY);
+
+        try {
+            $builder->publicKey($publicKey)->environment(Environment::sandbox())->build();
+            $this->fail("expected " . CheckoutArgumentException::class);
+        } catch (CheckoutArgumentException $e) {
+            $this->assertSame("invalid public key", $e->getMessage());
+        }
+    }
+
+    public static function publicKeysWithALineFeed()
+    {
+        return [
+            "default" => [false, "pk_sbox_zqpubzqpubzqpubzqpubzqpubzq\n"],
+            "previous" => [true, "pk_test_00000000-0000-0000-0000-000000000000\n"],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider validPublicKeys
+     */
+    public function validPublicKeyIsAccepted(bool $previous, string $publicKey)
+    {
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()->secretKey(self::PREVIOUS_SECRET_KEY)
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain()->secretKey(self::SECRET_KEY);
+
+        $this->assertNotNull($builder->publicKey($publicKey)->environment(Environment::sandbox())->build());
+    }
+
+    public static function validPublicKeys()
+    {
+        return [
+            "default" => [false, "pk_sbox_zqpubzqpubzqpubzqpubzqpubzq"],
+            "default with a symbol" => [false, "pk_sbox_zqpubzqpubzqpubzqpubzqpub2#"],
+            "previous" => [true, "pk_test_00000000-0000-0000-0000-000000000000"],
+            "previous with letters and underscore" => [true, "pk_test_aB_45678-aB_4-aB_4-aB_4-aB_456789012"],
+        ];
     }
 
     /**

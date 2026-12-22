@@ -63,6 +63,35 @@ class RequestBodyTest extends MockeryTestCase
     private $directory;
 
     /**
+     * @var string|false xdebug.max_nesting_level before this class, false without Xdebug
+     */
+    private static $nestingLevel;
+
+    /**
+     * Bodies nested 512 levels deep need more PHP frames than Xdebug allows by default (512), in the
+     * serializer and when PHPUnit prints a data set, before any @before method runs.
+     *
+     * @beforeClass
+     */
+    public static function allowDeepBodies()
+    {
+        self::$nestingLevel = ini_get("xdebug.max_nesting_level");
+        if (self::$nestingLevel !== false) {
+            ini_set("xdebug.max_nesting_level", "4096");
+        }
+    }
+
+    /**
+     * @afterClass
+     */
+    public static function restoreNestingLevel()
+    {
+        if (self::$nestingLevel !== false) {
+            ini_set("xdebug.max_nesting_level", self::$nestingLevel);
+        }
+    }
+
+    /**
      * @before
      */
     public function init()
@@ -92,6 +121,10 @@ class RequestBodyTest extends MockeryTestCase
      */
     public function removeFiles()
     {
+        // A recorded upload keeps its file open; Windows deletes an open file only once it is closed.
+        foreach ($this->requests as $request) {
+            $request->getBody()->close();
+        }
         foreach (scandir($this->directory) as $name) {
             if ($name !== "." && $name !== "..") {
                 unlink($this->directory . DIRECTORY_SEPARATOR . $name);
@@ -318,7 +351,7 @@ class RequestBodyTest extends MockeryTestCase
      */
     public function fileNameThatCannotBeSentIsRefusedBeforeAnyRequest(string $name)
     {
-        $request = $this->fileRequest($name);
+        $request = $this->refusedFileRequest($name);
 
         $e = $this->failure(function () use ($request) {
             $this->apiClient->submitFile("files", $request, $this->authorization());
@@ -335,7 +368,7 @@ class RequestBodyTest extends MockeryTestCase
      */
     public function fileNameThatCannotBeSentIsRefusedOnTheFilesApi(string $name)
     {
-        $request = $this->fileRequest($name);
+        $request = $this->refusedFileRequest($name);
 
         $e = $this->failure(function () use ($request) {
             $this->apiClient->submitFileFilesApi("files", $request, $this->authorization());
@@ -434,6 +467,7 @@ class RequestBodyTest extends MockeryTestCase
     {
         $root = dirname(__DIR__, 3);
         $script = <<<'PHP'
+<?php
 require $argv[1] . "/vendor/autoload.php";
 $warnings = [];
 set_error_handler(function ($level, $message) use (&$warnings) {
@@ -486,9 +520,12 @@ try {
 }
 echo json_encode(["message" => $message, "warnings" => $warnings, "sent" => $sent]);
 PHP;
+        // The script goes in a file: on Windows escapeshellarg replaces double quotes with spaces.
+        $scriptFile = $this->directory . DIRECTORY_SEPARATOR . "child.php";
+        file_put_contents($scriptFile, $script);
         $command = escapeshellarg(PHP_BINARY)
             . " -d " . escapeshellarg("open_basedir=" . $root . PATH_SEPARATOR . sys_get_temp_dir())
-            . " -r " . escapeshellarg($script)
+            . " " . escapeshellarg($scriptFile)
             . " " . escapeshellarg($root)
             . " " . escapeshellarg(DIRECTORY_SEPARATOR . "missing" . self::MARKER . ".pdf");
 
@@ -505,7 +542,7 @@ PHP;
      */
     public function publicUploadMethodRefusesAFileNameThatCannotBeSent()
     {
-        $request = $this->fileRequest("ev" . self::MARKER . "\".pdf");
+        $request = $this->refusedFileRequest("ev" . self::MARKER . "\".pdf");
         $client = new FilesClient($this->apiClient, $this->configuration, AuthorizationType::$secretKeyOrOAuth);
 
         $e = $this->failure(function () use ($client, $request) {
@@ -564,6 +601,29 @@ PHP;
         $this->assertNotFalse(file_put_contents($path, "%PDF-1.4"), "test file could not be created");
         $request = new FileRequest();
         $request->file = $path;
+        $request->purpose = "dispute_evidence";
+        return $request;
+    }
+
+    /**
+     * Like fileRequest, for a name the upload must refuse. Windows does not allow some of these names
+     * (double quote, control characters), so there the file is not created: the name is checked before
+     * the file is opened (fileNameIsCheckedBeforeTheFileIsOpened). A backslash separates paths on Windows,
+     * so that name does not apply there.
+     *
+     * @param string $name file name the upload must refuse
+     * @return FileRequest
+     */
+    private function refusedFileRequest(string $name)
+    {
+        if (PHP_OS_FAMILY !== "Windows") {
+            return $this->fileRequest($name);
+        }
+        if (strpos($name, "\\") !== false) {
+            $this->markTestSkipped("a backslash separates paths on Windows");
+        }
+        $request = new FileRequest();
+        $request->file = $this->directory . DIRECTORY_SEPARATOR . $name;
         $request->purpose = "dispute_evidence";
         return $request;
     }

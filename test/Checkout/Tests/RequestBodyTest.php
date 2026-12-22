@@ -538,11 +538,14 @@ PHP;
     }
 
     /**
+     * FilesClient reads the MIME type of the file before the upload, so the file must exist: the name
+     * holds a right-to-left override, which Windows allows in a file name.
+     *
      * @test
      */
     public function publicUploadMethodRefusesAFileNameThatCannotBeSent()
     {
-        $request = $this->refusedFileRequest("ev" . self::MARKER . "\".pdf");
+        $request = $this->fileRequest("ev" . self::MARKER . "\u{202E}.pdf");
         $client = new FilesClient($this->apiClient, $this->configuration, AuthorizationType::$secretKeyOrOAuth);
 
         $e = $this->failure(function () use ($client, $request) {

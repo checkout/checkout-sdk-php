@@ -10,6 +10,14 @@ use GuzzleHttp\Psr7\Response;
 
 class ApiClient
 {
+    /**
+     * Characters a multipart file name may not hold: double quote, backslash, control characters, line and
+     * paragraph separators, and the bidirectional controls U+061C, U+200E, U+200F, U+202A to U+202E and
+     * U+2066 to U+2069.
+     */
+    private const FILE_NAME_REFUSED = '/["\\\\\p{Cc}\p{Zl}\p{Zp}'
+        . '\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
     private $configuration;
     private $client;
     private $jsonSerializer;
@@ -164,7 +172,9 @@ class ApiClient
      * @param FileRequest $fileRequest
      * @param SdkAuthorization $authorization
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure; before any request when the file name is empty or not
+     *     UTF-8 text, holds a double quote, a backslash, a control character, a line or paragraph separator or
+     *     a bidirectional control character, or when the path is not a readable file
      */
     public function submitFile(
         string $path,
@@ -180,7 +190,8 @@ class ApiClient
      * @param FileRequest $fileRequest
      * @param SdkAuthorization $authorization
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure; before any request when the file name cannot be
+     *     sent, as in submitFile
      */
     public function submitFileFilesApi(
         string $path,
@@ -197,7 +208,7 @@ class ApiClient
      * @param SdkAuthorization $authorization
      * @param string $multipart
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure; before any request when the file name cannot be sent
      */
     private function submit(
         string $path,
@@ -214,6 +225,12 @@ class ApiClient
             // Without this, stream->getSize() may return null (e.g. some stream wrappers),
             // causing Guzzle to use Transfer-Encoding: chunked, which many upload APIs reject.
             $filePath = $fileRequest->file;
+            $fileName = self::multipartFileName($filePath);
+            // Only a readable regular file is sent. PHP warnings from these checks are silenced: the
+            // refusal is the only report.
+            if (!@is_file($filePath) || !@is_readable($filePath)) {
+                throw new CheckoutArgumentException("File cannot be read");
+            }
             $fileSize = filesize($filePath);
             $fileHandle = fopen($filePath, "r");
             $fileStream = new Stream($fileHandle, ["size" => $fileSize]);
@@ -224,7 +241,7 @@ class ApiClient
                     [
                         "name" => $multipart,
                         "contents" => $fileStream,
-                        "filename" => basename($filePath)
+                        "filename" => $fileName
                     ],
                     [
                         "name" => "purpose",
@@ -241,6 +258,30 @@ class ApiClient
             }
             throw new CheckoutApiException($description);
         }
+    }
+
+    /**
+     * The file name sent with an upload: the last component of $filePath, sent between double quotes in
+     * the part's Content-Disposition. Only UTF-8 text without the refused characters (FILE_NAME_REFUSED) is
+     * sent, so the name received is the name of the file.
+     *
+     * @param mixed $filePath path of the file to upload
+     * @return string the file name, unchanged
+     * @throws CheckoutArgumentException when the name is empty or not UTF-8 text, or holds a double quote,
+     *     a backslash, a control character, a line or paragraph separator or a bidirectional control
+     *     character (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069); the message names no file
+     */
+    private static function multipartFileName($filePath): string
+    {
+        $fileName = is_string($filePath) ? basename($filePath) : "";
+        // Without a name the HTTP client would pick one. Anything but a clean "no match" (a PCRE error
+        // returns false) is refused.
+        if ($fileName === ""
+            || preg_match('//u', $fileName) !== 1
+            || preg_match(self::FILE_NAME_REFUSED, $fileName) !== 0) {
+            throw new CheckoutArgumentException("Invalid file name");
+        }
+        return $fileName;
     }
 
     /**

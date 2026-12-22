@@ -10,6 +10,17 @@ use ReflectionClass;
 class JsonSerializer
 {
 
+    /**
+     * Deepest nesting json_encode accepts by default. Normalizing stops at the same depth, so a body
+     * that refers to itself is refused with the same error as one nested too deep.
+     */
+    private const MAX_DEPTH = 512;
+
+    /**
+     * Start of the message of every encoding failure; the reason follows, never a value of the body.
+     */
+    private const ENCODING_FAILED = "Request body could not be encoded as JSON: ";
+
     const KEYS_TRANSFORMATIONS = array(
         "three_ds" => "3ds",
         "if_match" => "if-match"
@@ -32,27 +43,39 @@ class JsonSerializer
     private static $emptyAsObjectCache = array();
 
     /**
-     * @param mixed $body
-     * @return string
+     * Encodes a request body as JSON.
+     *
+     * @param mixed $body the request: an array or an object
+     * @return string the complete JSON encoding of $body
+     * @throws CheckoutArgumentException when $body cannot be encoded (for example invalid UTF-8 text, INF or
+     *     NAN, or nesting deeper than 512 levels); the message names the reason, never a value of $body
      */
     public function serialize($body)
     {
-        return json_encode(
+        $json = json_encode(
             is_array($body)
-                ? $this->normalize($body, null)
-                : $this->normalizeObject($body),
+                ? $this->normalize($body, null, 1)
+                : $this->normalizeObject($body, 1),
             JSON_UNESCAPED_SLASHES
         );
+        if (!is_string($json)) {
+            throw new CheckoutArgumentException(self::ENCODING_FAILED . json_last_error_msg());
+        }
+        return $json;
     }
 
     /**
      * @param array $props properties to normalize
      * @param object|null $owner the object $props came from, or null when normalizing a raw
      *                           array. Needed to resolve #[DateOnly] by reflection.
+     * @param int $depth nesting level of $props, 1 for the body itself
      * @return array
      */
-    private function normalize(array $props, $owner = null)
+    private function normalize(array $props, $owner = null, $depth = 1)
     {
+        if ($depth > self::MAX_DEPTH) {
+            throw new CheckoutArgumentException(self::ENCODING_FAILED . "Maximum stack depth exceeded");
+        }
         $array = array_filter($props, function ($value) {
             return !is_null($value);
         });
@@ -62,12 +85,12 @@ class JsonSerializer
                     ? CheckoutUtils::formatDateOnly($value)
                     : CheckoutUtils::formatDate($value);
             } elseif (is_array($value)) {
-                $array[$key] = $this->normalize($value, null);
+                $array[$key] = $this->normalize($value, null, $depth + 1);
             } elseif (is_object($value)) {
                 if (PHP_VERSION_ID >= 70100 && is_iterable($value)) {
-                    $array[$key] = $this->normalize(iterator_to_array($value), null);
+                    $array[$key] = $this->normalize(iterator_to_array($value), null, $depth + 1);
                 } else {
-                    $array[$key] = $this->normalizeObject($value);
+                    $array[$key] = $this->normalizeObject($value, $depth + 1);
                 }
             }
             $array = $this->applyKeysTransformations($array, $key);
@@ -80,11 +103,12 @@ class JsonSerializer
      * becomes an empty stdClass, so it is written as {} instead of [].
      *
      * @param object $value
+     * @param int $depth nesting level of $value
      * @return array|\stdClass
      */
-    private function normalizeObject($value)
+    private function normalizeObject($value, $depth = 1)
     {
-        $normalized = $this->normalize(get_object_vars($value), $value);
+        $normalized = $this->normalize(get_object_vars($value), $value, $depth);
         if (empty($normalized) && $this->isEmptyAsObject($value)) {
             return new \stdClass();
         }

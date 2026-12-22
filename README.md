@@ -63,7 +63,7 @@ This SDK can be used with two different pair of API keys provided by Checkout. H
 | Default        | pk_zyxwabcde123pqrstu876vwxyt           | sk_abcdef98765mnopqr4321ghijk           |
 | Previous       | pk_f3456789-ab12-cd34-ef56-7890ghijklmn | sk_hijklmn0-1234-5678-abcd-efgh98765432 |
 
-Note: sandbox keys have a `sbox_` or `test_` identifier, for Default and Previous accounts respectively.
+Note: sandbox keys have a `sbox_` or `test_` identifier, for Default and Previous accounts respectively. Keys are checked in full when the SDK is built: pass them without surrounding spaces or line breaks (trim a key read from a file or an environment variable), or `build()` throws a `CheckoutArgumentException`.
 
 **PLEASE NEVER SHARE OR PUBLISH YOUR CHECKOUT CREDENTIALS.**
 
@@ -134,7 +134,7 @@ $paymentsClient->refundPayment("payment_id");
 
 ### PHP Settings
 
-For operations that require file upload (Disputes or Marketplace) the configuration `extension=fileinfo` must be enabled in the `php.ini`. File paths passed to the SDK must be controlled by your application (e.g. from validated uploads); do not use paths taken directly from untrusted user input.
+For operations that require file upload (Disputes or Marketplace) the configuration `extension=fileinfo` must be enabled in the `php.ini`. File paths passed to the SDK must be controlled by your application (e.g. from validated uploads); do not use paths taken directly from untrusted user input. A file whose name is empty, is not UTF-8 text, or holds a double quote, a backslash, a control character, a line or paragraph separator or a bidirectional control character is not sent: the upload throws a `CheckoutApiException` before any request.
 
 ### TLS certificate verification
 

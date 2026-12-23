@@ -38,8 +38,10 @@ class PaymentLinksClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createPaymentLink(PaymentLinkRequest $paymentLinkRequest)
-    {
+    public function createPaymentLink(
+        #[\SensitiveParameter]
+        PaymentLinkRequest $paymentLinkRequest
+    ) {
         return $this->apiClient->post(self::PAYMENT_LINKS, $paymentLinkRequest, $this->sdkAuthorization());
     }
 

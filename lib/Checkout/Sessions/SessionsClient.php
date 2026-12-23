@@ -31,8 +31,10 @@ class SessionsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestSession(SessionRequest $sessionRequest): array
-    {
+    public function requestSession(
+        #[\SensitiveParameter]
+        SessionRequest $sessionRequest
+    ): array {
         return $this->apiClient->post(
             self::SESSIONS_PATH,
             $sessionRequest,

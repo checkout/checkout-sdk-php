@@ -10,6 +10,14 @@ use GuzzleHttp\Psr7\Response;
 
 class ApiClient
 {
+    /**
+     * Characters a multipart file name may not hold: double quote, backslash, control characters, line and
+     * paragraph separators, and the bidirectional controls U+061C, U+200E, U+200F, U+202A to U+202E and
+     * U+2066 to U+2069.
+     */
+    private const FILE_NAME_REFUSED = '/["\\\\\p{Cc}\p{Zl}\p{Zp}'
+        . '\x{061C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}]/u';
+
     private $configuration;
     private $client;
     private $jsonSerializer;
@@ -42,6 +50,7 @@ class ApiClient
      * @throws CheckoutApiException
      */
     public function get(
+        #[\SensitiveParameter]
         string $path,
         #[\SensitiveParameter]
         SdkAuthorization $authorization,
@@ -61,6 +70,7 @@ class ApiClient
      * @throws CheckoutApiException
      */
     public function post(
+        #[\SensitiveParameter]
         string $path,
         #[\SensitiveParameter]
         $requestBody,
@@ -82,6 +92,7 @@ class ApiClient
      * @throws CheckoutApiException
      */
     public function put(
+        #[\SensitiveParameter]
         string $path,
         #[\SensitiveParameter]
         $requestBody,
@@ -102,6 +113,7 @@ class ApiClient
      * @throws CheckoutApiException
      */
     public function patch(
+        #[\SensitiveParameter]
         string $path,
         #[\SensitiveParameter]
         $requestBody,
@@ -120,6 +132,7 @@ class ApiClient
      * @throws CheckoutApiException
      */
     public function delete(
+        #[\SensitiveParameter]
         string $path,
         #[\SensitiveParameter]
         SdkAuthorization $authorization
@@ -142,6 +155,7 @@ class ApiClient
      * @throws CheckoutArgumentException if a filter property holds a value that cannot be sent as a query value
      */
     public function query(
+        #[\SensitiveParameter]
         string $path,
         ?AbstractQueryFilter $requestBody,
         #[\SensitiveParameter]
@@ -149,7 +163,6 @@ class ApiClient
         #[\SensitiveParameter]
         $headers = null
     ): array {
-        $this->logger->info("GET " . $path);
         if ($requestBody !== null) {
             $queryParameters = $requestBody->getEncodedQueryParameters();
             if (!empty($queryParameters)) {
@@ -164,9 +177,12 @@ class ApiClient
      * @param FileRequest $fileRequest
      * @param SdkAuthorization $authorization
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure; before any request when the file name is empty or not
+     *     UTF-8 text, holds a double quote, a backslash, a control character, a line or paragraph separator or
+     *     a bidirectional control character, or when the path is not a readable file
      */
     public function submitFile(
+        #[\SensitiveParameter]
         string $path,
         FileRequest $fileRequest,
         #[\SensitiveParameter]
@@ -180,9 +196,11 @@ class ApiClient
      * @param FileRequest $fileRequest
      * @param SdkAuthorization $authorization
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure; before any request when the file name cannot be
+     *     sent, as in submitFile
      */
     public function submitFileFilesApi(
+        #[\SensitiveParameter]
         string $path,
         FileRequest $fileRequest,
         #[\SensitiveParameter]
@@ -197,9 +215,10 @@ class ApiClient
      * @param SdkAuthorization $authorization
      * @param string $multipart
      * @return array
-     * @throws CheckoutApiException
+     * @throws CheckoutApiException for any failure; before any request when the file name cannot be sent
      */
     private function submit(
+        #[\SensitiveParameter]
         string $path,
         FileRequest $fileRequest,
         #[\SensitiveParameter]
@@ -207,13 +226,19 @@ class ApiClient
         string $multipart
     ): array {
         try {
-            $this->logger->info("POST " . $path);
+            $this->logger->info("POST " . $this->loggablePath($path));
             $headers = $this->getHeaders($authorization, null, null);
 
             // Provide a stream with explicit size so Guzzle can set Content-Length correctly.
             // Without this, stream->getSize() may return null (e.g. some stream wrappers),
             // causing Guzzle to use Transfer-Encoding: chunked, which many upload APIs reject.
             $filePath = $fileRequest->file;
+            $fileName = self::multipartFileName($filePath);
+            // Only a readable regular file is sent. PHP warnings from these checks are silenced: the
+            // refusal is the only report.
+            if (!@is_file($filePath) || !@is_readable($filePath)) {
+                throw new CheckoutArgumentException("File cannot be read");
+            }
             $fileSize = filesize($filePath);
             $fileHandle = fopen($filePath, "r");
             $fileStream = new Stream($fileHandle, ["size" => $fileSize]);
@@ -224,7 +249,7 @@ class ApiClient
                     [
                         "name" => $multipart,
                         "contents" => $fileStream,
-                        "filename" => basename($filePath)
+                        "filename" => $fileName
                     ],
                     [
                         "name" => "purpose",
@@ -235,12 +260,38 @@ class ApiClient
             return $this->getResponseContents($response);
         } catch (\Throwable $e) {
             $description = CheckoutUtils::describeFailure($e);
-            $this->logger->error($path . " error: " . $description);
+            $this->logger->error($this->loggablePath($path) . " error: " . $description);
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
             throw new CheckoutApiException($description);
         }
+    }
+
+    /**
+     * The file name sent with an upload: the last component of $filePath, sent between double quotes in
+     * the part's Content-Disposition. Only UTF-8 text without the refused characters (FILE_NAME_REFUSED) is
+     * sent, so the name received is the name of the file.
+     *
+     * @param mixed $filePath path of the file to upload
+     * @return string the file name, unchanged
+     * @throws CheckoutArgumentException when the name is empty or not UTF-8 text, or holds a double quote,
+     *     a backslash, a control character, a line or paragraph separator or a bidirectional control
+     *     character (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069); the message names no file
+     */
+    private static function multipartFileName(
+        #[\SensitiveParameter]
+        $filePath
+    ): string {
+        $fileName = is_string($filePath) ? basename($filePath) : "";
+        // Without a name the HTTP client would pick one. Anything but a clean "no match" (a PCRE error
+        // returns false) is refused.
+        if ($fileName === ""
+            || preg_match('//u', $fileName) !== 1
+            || preg_match(self::FILE_NAME_REFUSED, $fileName) !== 0) {
+            throw new CheckoutArgumentException("Invalid file name");
+        }
+        return $fileName;
     }
 
     /**
@@ -256,6 +307,7 @@ class ApiClient
      */
     private function invoke(
         string $method,
+        #[\SensitiveParameter]
         string $path,
         #[\SensitiveParameter]
         $requestBody,
@@ -266,7 +318,7 @@ class ApiClient
         $headers = null
     ): array {
         try {
-            $this->logger->info($method . " " . $path);
+            $this->logger->info($method . " " . $this->loggablePath($path));
 
             // Determine body and content type for the request depending on the incoming requestBody
             if ($requestBody !== null) {
@@ -300,7 +352,7 @@ class ApiClient
             return $this->getResponseContents($response);
         } catch (\Throwable $e) {
             $description = CheckoutUtils::describeFailure($e);
-            $this->logger->error($path . " error: " . $description);
+            $this->logger->error($this->loggablePath($path) . " error: " . $description);
             if ($e instanceof RequestException) {
                 throw CheckoutApiException::from($e);
             }
@@ -308,8 +360,42 @@ class ApiClient
         }
     }
 
-    private function getRequestUrl(string $path): string
-    {
+    /**
+     * Writes a request path for a log line, without its query string or fragment. A segment that
+     * holds "tok_" in any letter case, once percent-decoded, is written as tok_***; a segment that
+     * holds anything other than printable ASCII once decoded is written as ***.
+     *
+     * @param string $path
+     * @return string
+     */
+    private function loggablePath(
+        #[\SensitiveParameter]
+        string $path
+    ): string {
+        $segments = explode("/", preg_split('/[?#]/', $path, 2)[0]);
+        foreach ($segments as $index => $segment) {
+            $decoded = $segment;
+            do {
+                $previous = $decoded;
+                $decoded = rawurldecode($decoded);
+            } while ($decoded !== $previous);
+            if (stripos($decoded, "tok_") !== false) {
+                $segments[$index] = "tok_***";
+            } elseif (preg_match('/[^\x20-\x7E]/', $decoded) === 1) {
+                $segments[$index] = "***";
+            }
+        }
+        return implode("/", $segments);
+    }
+
+    /**
+     * @param string $path
+     * @return string the base URI of the environment followed by $path
+     */
+    private function getRequestUrl(
+        #[\SensitiveParameter]
+        string $path
+    ): string {
         return $this->baseUri . $path;
     }
 

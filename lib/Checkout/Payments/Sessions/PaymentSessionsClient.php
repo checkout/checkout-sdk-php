@@ -26,8 +26,10 @@ class PaymentSessionsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createPaymentSessions(PaymentSessionsRequest $paymentSessionsRequest)
-    {
+    public function createPaymentSessions(
+        #[\SensitiveParameter]
+        PaymentSessionsRequest $paymentSessionsRequest
+    ) {
         return $this->apiClient->post(self::PAYMENT_SESSIONS, $paymentSessionsRequest, $this->sdkAuthorization());
     }
 
@@ -36,8 +38,10 @@ class PaymentSessionsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function completePaymentSession(PaymentSessionCompleteRequest $paymentSessionCompleteRequest)
-    {
+    public function completePaymentSession(
+        #[\SensitiveParameter]
+        PaymentSessionCompleteRequest $paymentSessionCompleteRequest
+    ) {
         return $this->apiClient->post(
             $this->buildPath(self::PAYMENT_SESSIONS, self::COMPLETE),
             $paymentSessionCompleteRequest,
@@ -52,8 +56,11 @@ class PaymentSessionsClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function submitPaymentSession($sessionId, PaymentSessionSubmitRequest $paymentSessionSubmitRequest)
-    {
+    public function submitPaymentSession(
+        $sessionId,
+        #[\SensitiveParameter]
+        PaymentSessionSubmitRequest $paymentSessionSubmitRequest
+    ) {
         return $this->apiClient->post(
             $this->buildPath(self::PAYMENT_SESSIONS, $this->encodePathSegment($sessionId), self::SUBMIT),
             $paymentSessionSubmitRequest,

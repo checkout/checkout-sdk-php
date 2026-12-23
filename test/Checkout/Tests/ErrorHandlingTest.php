@@ -26,6 +26,7 @@ use Checkout\Issuing\Cards\Update\UpdateCardRequest;
 use Checkout\PlatformType;
 use Checkout\SdkAuthorization;
 use Checkout\SdkCredentialsInterface;
+use Checkout\Tokens\TokensClient;
 use Checkout\Sessions\Channel\BrowserSession;
 use Checkout\Sessions\ThreeDsMethodCompletionRequest;
 use Checkout\Webhooks\Previous\WebhookRequest;
@@ -74,13 +75,94 @@ class ErrorHandlingTest extends MockeryTestCase
     const ENCRYPTION_KEY = "zqenc-0123456789abcdef";
     const INVALID_DEFAULT_KEY = "sk_sbox_zqbadzqbadzqbadzqbadzqbadzq";
     const INVALID_PREVIOUS_KEY = "sk_test_zqbad000-0000-0000-0000-000000000000";
+    const PAYMENT_DATA = "zqpay-4242424242424242";
+    const PAYMENT_TOKEN = "tok_zqpayaaaaaaaaaaaaaaaaaaaaa";
+    const REFUSED = "refused before the request";
 
     /**
      * Markers searched for in every rendering of an error, one per value above.
      */
     const TAGS = [
         "zqcsecret", "zqtoken", "zqskey", "zqprev", "zqsess", "zqcard", "zqfwd", "zqpw", "zqsig", "zqenc",
-        "zqcookie", "zqcode", "zqupload", "zqbad",
+        "zqcookie", "zqcode", "zqupload", "zqbad", "zqpay",
+    ];
+
+    /**
+     * Public client parameters without the attribute that are not identifiers and that neither a
+     * class type nor a documented class names: currency and country codes, idempotency keys,
+     * schema versions, an ETag, an API version, secret names, an expand option and a payment method
+     * name. Compared both ways, so a new one or a stale one fails.
+     */
+    const UNTYPED_PARAMETERS = [
+        'Checkout\Accounts\AccountsClient::createEntity $schemaVersion',
+        'Checkout\Accounts\AccountsClient::getEntity $schemaVersion',
+        'Checkout\Accounts\AccountsClient::getEntityRequirements $schemaVersion',
+        'Checkout\Accounts\AccountsClient::updateEntity $schemaVersion',
+        'Checkout\Accounts\AccountsClient::updatePayoutSchedule $currency',
+        'Checkout\Accounts\AccountsClient::updateReserveRule $etag',
+        'Checkout\AgenticCommerce\AgenticCommerceClient::createDelegatedPaymentToken $idempotencyKey',
+        'Checkout\Events\Previous\EventsClient::retrieveAllEventTypes $version',
+        'Checkout\Forward\ForwardClient::deleteSecret $name',
+        'Checkout\Forward\ForwardClient::updateSecret $name',
+        'Checkout\Instruments\InstrumentsClient::getBankAccountFieldFormatting $country_code',
+        'Checkout\Instruments\InstrumentsClient::getBankAccountFieldFormatting $currency',
+        'Checkout\Inventory\InventoryClient::adjustInventory $idempotencyKey',
+        'Checkout\Inventory\InventoryClient::createInventoryReservation $idempotencyKey',
+        'Checkout\Inventory\InventoryClient::getInventoryLevels $expand',
+        'Checkout\Issuing\IssuingClient::amendDispute $idempotencyKey',
+        'Checkout\Issuing\IssuingClient::createDispute $idempotencyKey',
+        'Checkout\Issuing\IssuingClient::escalateDispute $idempotencyKey',
+        'Checkout\Issuing\IssuingClient::submitDispute $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::cancelAScheduledRetry $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::capturePayment $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::incrementPaymentAuthorization $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::refundPayment $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::requestPayment $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::requestPayout $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::requestUnreferencedRefund $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::reversePayment $idempotencyKey',
+        'Checkout\Payments\PaymentsClient::voidPayment $idempotencyKey',
+        'Checkout\Payments\Previous\PaymentsClient::capturePayment $idempotencyKey',
+        'Checkout\Payments\Previous\PaymentsClient::refundPayment $idempotencyKey',
+        'Checkout\Payments\Previous\PaymentsClient::requestPayment $idempotencyKey',
+        'Checkout\Payments\Previous\PaymentsClient::requestPayout $idempotencyKey',
+        'Checkout\Payments\Previous\PaymentsClient::voidPayment $idempotencyKey',
+        'Checkout\Payments\Setups\PaymentSetupsClient::confirmPaymentSetup $paymentMethodName',
+        'Checkout\Transfers\TransfersClient::initiateTransferOfFunds $idempotencyKey',
+        'Checkout\Webhooks\Previous\WebhooksClient::registerWebhook $idempotencyKey',
+    ];
+
+    /**
+     * Parameters named after a token that hold no payment data: network token ids and a token type.
+     */
+    const NOT_TOKEN_PARAMETERS = ["networkTokenId", "tokenType"];
+
+    /**
+     * ApiClient parameters that never hold a request path or body: the HTTP method, the multipart
+     * part name, a property name, the environment's base URI, the content type and the decoded
+     * response.
+     */
+    const API_CLIENT_FIXED_PARAMETERS = [
+        'Checkout\ApiClient::__construct $baseUri',
+        'Checkout\ApiClient::getHeaders $contentType',
+        'Checkout\ApiClient::createResponse $data',
+        'Checkout\ApiClient::invoke $method',
+        'Checkout\ApiClient::submit $multipart',
+        'Checkout\ApiClient::convertPropertyToHeader $propertyName',
+    ];
+
+    /**
+     * Methods and parameters the ticket names; each must be found by the payment data checks.
+     */
+    const NAMED_PAYMENT_PARAMETERS = [
+        "Checkout\\Tokens\\TokensClient::requestCardToken" => "cardTokenRequest",
+        "Checkout\\Tokens\\TokensClient::requestWalletToken" => "walletTokenRequest",
+        "Checkout\\Instruments\\InstrumentsClient::create" => "createInstrumentRequest",
+        "Checkout\\Payments\\Sessions\\PaymentSessionsClient::submitPaymentSession" => "paymentSessionSubmitRequest",
+        "Checkout\\Payments\\Sessions\\PaymentSessionsClient::completePaymentSession" =>
+            "paymentSessionCompleteRequest",
+        "Checkout\\NetworkTokens\\NetworkTokensClient::provisionNetworkToken" => "provisionNetworkTokenRequest",
+        "Checkout\\Payments\\PaymentsClient::requestPayment" => "paymentRequest",
     ];
 
     /**
@@ -395,7 +477,19 @@ class ErrorHandlingTest extends MockeryTestCase
         return [
             "leading space" => " " . $key,
             "line break" => $key . "\r\n",
+            "line feed" => $key . "\n",
+            "line feed then more" => $key . "\nX",
+            "carriage return" => $key . "\r",
+            "trailing space" => $key . " ",
+            "tab inside" => substr($key, 0, 12) . "\t" . substr($key, 13),
             "NUL" => $key . "\0",
+            "DEL" => $key . "\x7F",
+            "NEL" => $key . "\u{0085}",
+            "line separator" => $key . "\u{2028}",
+            "right-to-left override" => "\u{202E}" . $key,
+            "non-ASCII letter inside" => substr($key, 0, 12) . "é" . substr($key, 14),
+            "full-width letter inside" => substr($key, 0, 12) . "\u{FF41}" . substr($key, 15),
+            "Latin-1 byte inside" => substr($key, 0, 12) . "\xE9" . substr($key, 13),
             "other platform" => $otherPlatform,
             "one character too long" => $key . "a",
             "array" => [$key],
@@ -403,21 +497,31 @@ class ErrorHandlingTest extends MockeryTestCase
     }
 
     /**
+     * A valid key followed by a line feed (a key read from a file) is refused when the SDK is built.
+     *
      * @test
      */
-    public function keyRefusedWhenTheRequestIsBuiltLeavesErrorsClean()
+    public function keyWithALineFeedIsRefusedWhenTheSdkIsBuilt()
     {
-        $api = $this->staticKeysApi([new Response(200, [], "{}")], self::SECRET_KEY . "\n");
+        // Built here, not through staticKeysApi(): that helper's frame takes the key as a string argument,
+        // which the exception's string form prints (assertErrorsClean skips test frames only when it
+        // reads trace arguments). The stringable case below passes an object, printed as Object(...).
+        $builder = CheckoutSdk::builder()->staticKeys()
+            ->useLegacyDomain()
+            ->secretKey(self::SECRET_KEY . "\n")
+            ->environment(Environment::sandbox())
+            ->httpClientBuilder($this->httpClient([new Response(200, [], "{}")]))
+            ->logger($this->logger());
 
-        $this->assertErrorsClean(function () use ($api) {
-            $api->getCustomersClient()->get("cus_123");
-        }, CheckoutApiException::class);
+        $this->assertErrorsClean(function () use ($builder) {
+            $builder->build();
+        }, CheckoutArgumentException::class);
     }
 
     /**
      * @test
      */
-    public function stringableKeyLeavesErrorsClean()
+    public function stringableKeyWithALineFeedIsRefusedWhenTheSdkIsBuilt()
     {
         $key = new class {
             public function __toString()
@@ -425,11 +529,204 @@ class ErrorHandlingTest extends MockeryTestCase
                 return ErrorHandlingTest::SECRET_KEY . "\n";
             }
         };
-        $api = $this->staticKeysApi([new Response(200, [], "{}")], $key);
 
-        $this->assertErrorsClean(function () use ($api) {
+        $this->assertErrorsClean(function () use ($key) {
+            $this->staticKeysApi([new Response(200, [], "{}")], $key);
+        }, CheckoutArgumentException::class);
+    }
+
+    /**
+     * A key object is read once: the key sent is the text that was checked, even when the object
+     * returns another text later.
+     *
+     * @test
+     * @dataProvider keysThatChangeAfterTheCheck
+     */
+    public function keyIsSentAsTheTextThatWasChecked(bool $previous, bool $public, string $key, string $suffix)
+    {
+        $object = new class ($key, $suffix) {
+            private $key;
+            private $suffix;
+            private $reads = 0;
+
+            public function __construct($key, $suffix)
+            {
+                $this->key = $key;
+                $this->suffix = $suffix;
+            }
+
+            public function __toString()
+            {
+                return $this->key . ($this->reads++ === 0 ? "" : $this->suffix);
+            }
+        };
+        $sent = [];
+        $client = $this->httpClient([function (RequestInterface $request) use (&$sent) {
+            $sent[] = $request;
+            return new Response(200, [], "{}");
+        }]);
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain();
+        if ($public) {
+            $builder->secretKey($previous ? self::PREVIOUS_SECRET_KEY : self::SECRET_KEY)->publicKey($object);
+        } else {
+            $builder->secretKey($object);
+        }
+        $api = $builder->environment(Environment::sandbox())->httpClientBuilder($client)->build();
+
+        if ($public) {
+            $api->getTokensClient()->requestCardToken(new \Checkout\Tokens\CardTokenRequest());
+        } else {
             $api->getCustomersClient()->get("cus_123");
+        }
+
+        $this->assertCount(1, $sent);
+        $this->assertSame(($previous ? "" : "Bearer ") . $key, $sent[0]->getHeaderLine("Authorization"));
+    }
+
+    public static function keysThatChangeAfterTheCheck()
+    {
+        $cases = [];
+        $keys = [
+            "default secret" => [false, false, self::SECRET_KEY],
+            "default public" => [false, true, "pk_sbox_zqpubzqpubzqpubzqpubzqpubzq"],
+            "previous secret" => [true, false, self::PREVIOUS_SECRET_KEY],
+            "previous public" => [true, true, "pk_test_00000000-0000-0000-0000-000000000000"],
+        ];
+        $suffixes = ["right-to-left override" => "\u{202E}", "no-break space" => "\u{00A0}", "extra letter" => "x"];
+        foreach ($keys as $name => $key) {
+            foreach ($suffixes as $suffixName => $suffix) {
+                $cases[$name . ", " . $suffixName] = array_merge($key, [$suffix]);
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * @test
+     * @dataProvider publicKeysThatAreNotText
+     */
+    public function publicKeyThatIsNotTextIsRefusedWhenTheSdkIsBuilt(bool $previous, $publicKey)
+    {
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()->secretKey(self::PREVIOUS_SECRET_KEY)
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain()->secretKey(self::SECRET_KEY);
+
+        try {
+            $builder->publicKey($publicKey)->environment(Environment::sandbox())->build();
+            $this->fail("expected " . CheckoutArgumentException::class);
+        } catch (CheckoutArgumentException $e) {
+            $this->assertSame("invalid public key", $e->getMessage());
+        }
+    }
+
+    public static function publicKeysThatAreNotText()
+    {
+        return [
+            "default, array" => [false, ["pk_sbox_zqpubzqpubzqpubzqpubzqpubzq"]],
+            "default, number" => [false, 5],
+            "previous, array" => [true, ["pk_test_00000000-0000-0000-0000-000000000000"]],
+            "previous, object without __toString" => [true, new \stdClass()],
+        ];
+    }
+
+    /**
+     * No public key (not set, null, false as getenv returns for an unset variable, or "") still builds.
+     *
+     * @test
+     * @dataProvider publicKeysThatMeanNone
+     */
+    public function emptyPublicKeyMeansNoPublicKey($publicKey)
+    {
+        $api = CheckoutSdk::builder()->staticKeys()->useLegacyDomain()
+            ->secretKey(self::SECRET_KEY)
+            ->publicKey($publicKey)
+            ->environment(Environment::sandbox())
+            ->build();
+
+        $this->assertNotNull($api);
+    }
+
+    public static function publicKeysThatMeanNone()
+    {
+        return ["null" => [null], "false" => [false], "empty" => [""]];
+    }
+
+    /**
+     * The header check still refuses a credential that did not go through a builder.
+     *
+     * @test
+     */
+    public function credentialWithALineFeedIsRefusedWhenTheRequestIsBuilt()
+    {
+        $sent = [];
+        $apiClient = new ApiClient(new CheckoutConfiguration(
+            $this->createMock(SdkCredentialsInterface::class),
+            Environment::sandbox(),
+            $this->httpClient([function (RequestInterface $request) use (&$sent) {
+                $sent[] = $request;
+                return new Response(200, [], "{}");
+            }]),
+            $this->logger()
+        ));
+
+        $this->assertErrorsClean(function () use ($apiClient) {
+            $apiClient->get(
+                "/customers/cus_123",
+                new SdkAuthorization(PlatformType::$default, ErrorHandlingTest::SECRET_KEY . "\n")
+            );
         }, CheckoutApiException::class);
+        $this->assertSame([], $sent);
+    }
+
+    /**
+     * @test
+     * @dataProvider publicKeysWithALineFeed
+     */
+    public function publicKeyWithALineFeedIsRefusedWhenTheSdkIsBuilt(bool $previous, string $publicKey)
+    {
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()->secretKey(self::PREVIOUS_SECRET_KEY)
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain()->secretKey(self::SECRET_KEY);
+
+        try {
+            $builder->publicKey($publicKey)->environment(Environment::sandbox())->build();
+            $this->fail("expected " . CheckoutArgumentException::class);
+        } catch (CheckoutArgumentException $e) {
+            $this->assertSame("invalid public key", $e->getMessage());
+        }
+    }
+
+    public static function publicKeysWithALineFeed()
+    {
+        return [
+            "default" => [false, "pk_sbox_zqpubzqpubzqpubzqpubzqpubzq\n"],
+            "previous" => [true, "pk_test_00000000-0000-0000-0000-000000000000\n"],
+        ];
+    }
+
+    /**
+     * @test
+     * @dataProvider validPublicKeys
+     */
+    public function validPublicKeyIsAccepted(bool $previous, string $publicKey)
+    {
+        $builder = $previous
+            ? CheckoutSdk::builder()->previous()->staticKeys()->secretKey(self::PREVIOUS_SECRET_KEY)
+            : CheckoutSdk::builder()->staticKeys()->useLegacyDomain()->secretKey(self::SECRET_KEY);
+
+        $this->assertNotNull($builder->publicKey($publicKey)->environment(Environment::sandbox())->build());
+    }
+
+    public static function validPublicKeys()
+    {
+        return [
+            "default" => [false, "pk_sbox_zqpubzqpubzqpubzqpubzqpubzq"],
+            "default with a symbol" => [false, "pk_sbox_zqpubzqpubzqpubzqpubzqpub2#"],
+            "previous" => [true, "pk_test_00000000-0000-0000-0000-000000000000"],
+            "previous with letters and underscore" => [true, "pk_test_aB_45678-aB_4-aB_4-aB_4-aB_456789012"],
+        ];
     }
 
     /**
@@ -953,24 +1250,6 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\Accounts\\EntityRequirementUpdateRequest",
             "Checkout\\ComplianceRequests\\Entities\\ComplianceRespondedField",
         ];
-        // Payment data (card security codes, PINs, one-time codes): left as they are on purpose,
-        // the hardening covers credentials. Listed so that a new class is classified, not missed.
-        $paymentData = [
-            "Checkout\\NetworkTokens\\Entities\\CardSource",
-            "Checkout\\Payments\\Previous\\Source\\RequestCardSource",
-            "Checkout\\Payments\\Previous\\Source\\RequestDLocalSource",
-            "Checkout\\Payments\\Previous\\Source\\RequestIdSource",
-            "Checkout\\Payments\\Previous\\Source\\RequestNetworkTokenSource",
-            "Checkout\\Payments\\Request\\Source\\RequestCardSource",
-            "Checkout\\Payments\\Request\\Source\\RequestIdSource",
-            "Checkout\\Payments\\Request\\Source\\RequestNetworkTokenSource",
-            "Checkout\\Payments\\Setups\\Common\\PaymentMethods\\Card\\CardDetails",
-            "Checkout\\Payments\\Setups\\Common\\PaymentMethods\\CardPresent\\CardPresent",
-            "Checkout\\Risk\\Source\\IdSourcePrism",
-            "Checkout\\Tokens\\CardTokenRequest",
-            "Checkout\\Tokens\\CvvTokenData",
-            "Checkout\\Tokens\\PinTokenData",
-        ];
         // Configuration objects, in the methods that build the HTTP client.
         $configurationTypes = ["Checkout\\CheckoutConfiguration", "Checkout\\HttpClientBuilderInterface"];
         // Parameters whose name does not say what they carry.
@@ -990,6 +1269,13 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\ApiClient::query" => ["headers"],
             "Checkout\\ApiClient::invoke" => ["requestBody", "headers"],
             "Checkout\\ApiClient::getHeaders" => ["customHeaders"],
+            "Checkout\\JsonSerializer::serialize" => ["body"],
+            "Checkout\\JsonSerializer::normalize" => ["props", "owner"],
+            "Checkout\\JsonSerializer::normalizeObject" => ["value"],
+            "Checkout\\JsonSerializer::iterableToArray" => ["value"],
+            "Checkout\\JsonSerializer::isEmptyAsObject" => ["value"],
+            "Checkout\\JsonSerializer::isDateOnly" => ["owner"],
+            "Checkout\\JsonSerializer::applyKeysTransformations" => ["arr"],
         ];
         // The ticket names these; each one is checked even if the rules above change.
         $named = [
@@ -1007,9 +1293,19 @@ class ErrorHandlingTest extends MockeryTestCase
             "Checkout\\Sessions\\SessionsClient::updateThreeDsMethodCompletionIndicator" => ["sessionSecret"],
             "Checkout\\Sessions\\SessionSecretSdkCredentials::__construct" => ["secret"],
             "Checkout\\OAuthSdkCredentials::tokenFailureMessage" => ["failure"],
+            "Checkout\\Tokens\\TokensClient::getTokenMetadata" => ["tokenId"],
+            "Checkout\\Client::encodePathSegment" => ["segment"],
+            "Checkout\\Client::buildPath" => ["parts"],
         ];
+        foreach (self::NAMED_PAYMENT_PARAMETERS as $id => $name) {
+            $named[$id][] = $name;
+        }
+        // Parameters whose type holds payment data at any depth (see PaymentDataTypes).
+        $paymentParameters = PaymentDataTypes::parameters();
+        $paymentCarriers = array_keys(PaymentDataTypes::carriers());
 
         $unmarked = [];
+        $untypedParameters = [];
         $checked = [];
         $buildsHttpClient = [];
         foreach ($this->libraryMethods() as $method) {
@@ -1022,17 +1318,42 @@ class ErrorHandlingTest extends MockeryTestCase
                 $buildsHttpClient[] = $id;
             }
             foreach ($method->getParameters() as $parameter) {
+                $parameterId = $id . " $" . $parameter->getName();
+                $classTypes = array_diff(
+                    PaymentDataTypes::namedTypes($parameter),
+                    ["object", "mixed", "iterable", "array", "null", "string", "int", "float", "bool"]
+                );
+                if ($method->isPublic() && $method->getDeclaringClass()->isSubclassOf("Checkout\\Client")
+                    && empty($classTypes)
+                    && PaymentDataTypes::documentedTypes($method, $parameter) === []
+                    && preg_match('/(Id|^id)$/', $parameter->getName()) !== 1
+                    && empty($parameter->getAttributes("SensitiveParameter"))) {
+                    // Neither a class type nor a name says what it carries.
+                    $untypedParameters[] = $parameterId;
+                }
+                $isApiClient = $method->getDeclaringClass()->getName() === ApiClient::class;
                 $required = $this->carriesCredentialByName($parameter)
                     || $this->hasType($parameter, $carrierTypes)
+                    || isset($paymentParameters[$parameterId])
+                    || self::carriesPaymentDataByName($parameter)
+                    // A token id can be the token itself.
+                    || (preg_match('/token/i', $parameter->getName()) === 1
+                        && preg_match('/Request$/', $parameter->getName()) !== 1
+                        && !in_array($parameter->getName(), self::NOT_TOKEN_PARAMETERS, true))
+                    // ApiClient receives caller values in the path.
+                    || ($isApiClient && (!PaymentDataTypes::namedTypes($parameter)
+                        || PaymentDataTypes::namedTypes($parameter) === ["string"])
+                        && $parameter->getName() !== "idempotencyKey"
+                        && !in_array($parameterId, self::API_CLIENT_FIXED_PARAMETERS, true))
                     || ($httpClientBuilt && $this->hasType($parameter, $configurationTypes))
                     || in_array($parameter->getName(), $byPosition[$id] ?? [], true)
                     || in_array($parameter->getName(), $named[$id] ?? [], true);
                 if (!$required) {
                     continue;
                 }
-                $checked[$id . " $" . $parameter->getName()] = true;
+                $checked[$parameterId] = true;
                 if (empty($parameter->getAttributes("SensitiveParameter"))) {
-                    $unmarked[] = $id . " $" . $parameter->getName();
+                    $unmarked[] = $parameterId;
                 }
             }
         }
@@ -1046,7 +1367,7 @@ class ErrorHandlingTest extends MockeryTestCase
             $this->assertContains($id, $buildsHttpClient, "not seen as building the HTTP client: $id");
         }
         $uncovered = [];
-        foreach ($this->libraryClasses() as $class) {
+        foreach (PaymentDataTypes::libraryClasses() as $class) {
             $secretFields = array_filter($class->getProperties(\ReflectionProperty::IS_PUBLIC), function ($property) {
                 return !$property->isStatic() && preg_match(
                     '/^(password|security_pair|client_secret|secret|secret_key|encryption_key|signature|key|headers|raw'
@@ -1054,7 +1375,7 @@ class ErrorHandlingTest extends MockeryTestCase
                     $property->getName()
                 ) === 1;
             });
-            $listed = array_merge($nested, $notCredentials, $paymentData);
+            $listed = array_merge($nested, $notCredentials, $paymentCarriers);
             if (empty($secretFields) || in_array($class->getName(), $listed, true)) {
                 continue;
             }
@@ -1067,7 +1388,34 @@ class ErrorHandlingTest extends MockeryTestCase
             }
         }
         $this->assertSame([], $uncovered, "classes with sensitive fields that are not listed");
+        sort($untypedParameters);
+        $this->assertSame(
+            self::UNTYPED_PARAMETERS,
+            $untypedParameters,
+            "client parameters without a class type or the attribute"
+        );
+        foreach (self::API_CLIENT_FIXED_PARAMETERS as $parameterId) {
+            list($apiMethod, $name) = explode(" $", substr($parameterId, strlen(ApiClient::class . "::")));
+            $names = array_map(function ($parameter) {
+                return $parameter->getName();
+            }, (new ReflectionMethod(ApiClient::class, $apiMethod))->getParameters());
+            $this->assertContains($name, $names, "API_CLIENT_FIXED_PARAMETERS: no such parameter $parameterId");
+        }
         $this->assertSame([], $unmarked, "parameters without the attribute");
+    }
+
+    /**
+     * No lib/ parameter has such a name today; this catches one added later without a type.
+     *
+     * @return bool true for a parameter named after payment data (cvv, pin, iban, cardNumber, ...)
+     */
+    private static function carriesPaymentDataByName(ReflectionParameter $parameter)
+    {
+        return preg_match(
+            '/^(cvv|cvc|pin|pan|fpan|dpan|iban|bban|otp|cryptogram|track[12]?|emv)$|(card|account)_?number$'
+            . '|(Cvv|Cvc|Pin|Pan|Iban|Bban|Otp|Cryptogram)$/i',
+            $parameter->getName()
+        ) === 1;
     }
 
     /**
@@ -1084,17 +1432,16 @@ class ErrorHandlingTest extends MockeryTestCase
 
     private function hasType(ReflectionParameter $parameter, array $types)
     {
-        $type = $parameter->getType();
-        if ($type === null || !method_exists($type, "getName")) {
-            return false;
-        }
-        foreach ($types as $carrier) {
-            if ($type->getName() === $carrier || is_subclass_of($type->getName(), $carrier)) {
-                return true;
+        foreach (PaymentDataTypes::namedTypes($parameter) as $name) {
+            foreach ($types as $carrier) {
+                if ($name === $carrier || is_subclass_of($name, $carrier)) {
+                    return true;
+                }
             }
         }
         return false;
     }
+
 
     private function sourceOf(ReflectionMethod $method)
     {
@@ -1106,12 +1453,366 @@ class ErrorHandlingTest extends MockeryTestCase
     }
 
     /**
+     * The type graph the payment data checks read: every property type names a class that exists,
+     * and every public property has a type, so no class that holds payment data is missed.
+     *
+     * @test
+     */
+    public function paymentDataChecksReadEveryPropertyType()
+    {
+        $graph = PaymentDataTypes::propertyTypeGraph();
+        $this->assertSame([], $graph["unresolved"], "property types that name no class");
+        $this->assertSame([], $graph["untyped"], "public properties without a type");
+        $this->assertSame([], $graph["loose"], "public properties typed only as object or mixed");
+        $this->assertSame([], $graph["unclassified"], "field names that look like payment data");
+        $this->assertSame([], PaymentDataTypes::documentedTypeProblems(), "@param types that name no class");
+        foreach (["NOT_PAYMENT_DATA", "UNTYPED_PROPERTIES", "LOOSE_PROPERTIES", "UNRESOLVED_TYPES"] as $list) {
+            foreach (constant(PaymentDataTypes::class . "::" . $list) as $entry) {
+                list($class, $name) = explode("::", $entry);
+                $this->assertArrayHasKey($name, $graph["properties"][$class] ?? [], "$list: no such property $entry");
+            }
+        }
+        foreach (PaymentDataTypes::NOT_PAYMENT_DATA as $entry) {
+            $this->assertMatchesRegularExpression(PaymentDataTypes::PAYMENT_FIELDS, explode("::", $entry)[1], $entry);
+        }
+        foreach (PaymentDataTypes::NOT_PAYMENT_FIELDS as $name) {
+            $this->assertContains($name, $graph["names"], "NOT_PAYMENT_FIELDS: no field $name");
+        }
+        foreach (self::NAMED_PAYMENT_PARAMETERS as $id => $name) {
+            $this->assertArrayHasKey($id . " $" . $name, PaymentDataTypes::parameters(), "not found: $id");
+        }
+        $this->assertArrayNotHasKey("Checkout\\Common\\Phone", PaymentDataTypes::carriers());
+    }
+
+    /**
+     * A failed call that takes payment data leaves it out of the error and the log: one case per
+     * parameter the type graph finds, on a refusal before any request and on two API failures
+     * (every API failure for requestCardToken).
+     *
+     * @test
+     * @dataProvider paymentDataCalls
+     */
+    public function paymentDataLeavesErrorsClean(string $method, string $parameter, string $failure)
+    {
+        $bodies = [];
+        $queue = [];
+        if ($failure !== self::REFUSED) {
+            $response = self::apiFailures()[$failure][0];
+            $queue = [function (RequestInterface $request, array $options) use (&$bodies, $response) {
+                $bodies[] = (string)$request->getBody();
+                if ($response instanceof Throwable) {
+                    throw $response;
+                }
+                return is_callable($response) ? $response($request, $options) : $response;
+            }];
+        }
+        $credentials = $this->credentialsFor($failure);
+
+        $this->assertErrorsClean(function () use ($method, $parameter, $credentials, $queue) {
+            $this->callWithPaymentData($method, $parameter, $credentials, $queue);
+        }, $failure === self::REFUSED ? CheckoutAuthorizationException::class : CheckoutApiException::class);
+        if ($queue !== []) {
+            $this->assertStringContainsString(self::PAYMENT_DATA, implode("", $bodies), "not sent: $method");
+        }
+    }
+
+    /**
+     * @test
+     */
+    public function bodyThatCannotBeSerializedLeavesPaymentDataOutOfTheError()
+    {
+        $card = new \Checkout\Tokens\CardTokenRequest();
+        $card->number = self::PAYMENT_DATA;
+        $card->billing_address = new class implements \IteratorAggregate {
+            public $number = ErrorHandlingTest::PAYMENT_DATA;
+
+            public function getIterator(): \Iterator
+            {
+                throw new \RuntimeException("cannot be read");
+            }
+        };
+
+        $this->assertErrorsClean(function () use ($card) {
+            (new \Checkout\JsonSerializer())->serialize($card);
+        }, \RuntimeException::class);
+    }
+
+    /**
+     * @test
+     * @dataProvider tokenMetadataFailures
+     */
+    public function tokenMetadataFailuresLeaveTheTokenOut(string $failure)
+    {
+        $token = self::PAYMENT_TOKEN;
+        $queue = [];
+        $expected = CheckoutApiException::class;
+        if ($failure === self::REFUSED) {
+            $expected = CheckoutAuthorizationException::class;
+        } elseif ($failure === "value that is not a path segment") {
+            $token .= "\r\n";
+            $expected = CheckoutArgumentException::class;
+        } else {
+            $queue = [self::apiFailures()[$failure][0]];
+        }
+        $tokens = $this->client(TokensClient::class, $this->credentialsFor($failure), $queue);
+
+        $this->assertErrorsClean(function () use ($tokens, $token) {
+            $tokens->getTokenMetadata($token);
+        }, $expected);
+    }
+
+    public static function tokenMetadataFailures()
+    {
+        $failures = array_merge([self::REFUSED, "value that is not a path segment"], array_keys(self::apiFailures()));
+        return array_combine($failures, array_map(function ($failure) {
+            return [$failure];
+        }, $failures));
+    }
+
+    /**
+     * @test
+     */
+    public function tokenMetadataLogLineNamesThePathWithoutTheToken()
+    {
+        $sent = [];
+        $tokens = $this->client(TokensClient::class, $this->credentialsFor("none"), [
+            function (RequestInterface $request) use (&$sent) {
+                $sent[] = (string)$request->getUri();
+                return new Response(200, [], "{}");
+            }
+        ]);
+
+        $tokens->getTokenMetadata(self::PAYMENT_TOKEN);
+
+        $this->assertStringContainsString(self::PAYMENT_TOKEN, implode("", $sent), "the token is sent");
+        $messages = array_map(function ($record) {
+            return $record["message"];
+        }, $this->logs->getRecords());
+        $this->assertSame(["GET tokens/tok_***/metadata"], $messages);
+    }
+
+    /**
+     * Every ApiClient entry point writes its log lines without a payment token, however the path
+     * segment that holds it is written, on success and on failure.
+     *
+     * @test
+     * @dataProvider pathsWithAToken
+     */
+    public function logLinesLeaveThePaymentTokenOut(string $entry, string $path, int $status)
+    {
+        $file = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "upload-" . uniqid() . ".pdf";
+        file_put_contents($file, "%PDF-1.4");
+        $fileRequest = new \Checkout\Files\FileRequest();
+        $fileRequest->file = $file;
+        $fileRequest->purpose = "dispute_evidence";
+        $apiClient = new ApiClient(new CheckoutConfiguration(
+            $this->createMock(SdkCredentialsInterface::class),
+            Environment::sandbox(),
+            $this->httpClient([new Response($status, [], "{}")]),
+            $this->logger()
+        ));
+        $authorization = new SdkAuthorization(PlatformType::$default, self::SECRET_KEY);
+        $calls = [
+            "get" => function () use ($apiClient, $path, $authorization) {
+                $apiClient->get($path, $authorization);
+            },
+            "post" => function () use ($apiClient, $path, $authorization) {
+                $apiClient->post($path, null, $authorization);
+            },
+            "put" => function () use ($apiClient, $path, $authorization) {
+                $apiClient->put($path, null, $authorization);
+            },
+            "patch" => function () use ($apiClient, $path, $authorization) {
+                $apiClient->patch($path, null, $authorization);
+            },
+            "delete" => function () use ($apiClient, $path, $authorization) {
+                $apiClient->delete($path, $authorization);
+            },
+            "query" => function () use ($apiClient, $path, $authorization) {
+                $apiClient->query($path, null, $authorization);
+            },
+            "submitFile" => function () use ($apiClient, $path, $fileRequest, $authorization) {
+                $apiClient->submitFile($path, $fileRequest, $authorization);
+            },
+            "submitFileFilesApi" => function () use ($apiClient, $path, $fileRequest, $authorization) {
+                $apiClient->submitFileFilesApi($path, $fileRequest, $authorization);
+            },
+        ];
+
+        try {
+            $calls[$entry]();
+        } catch (CheckoutException $e) {
+            // The failure itself is checked elsewhere; this test reads the log lines.
+        } finally {
+            unlink($file);
+        }
+
+        $messages = array_map(function ($record) {
+            return $record["message"];
+        }, $this->logs->getRecords());
+        $this->assertNotEmpty($messages);
+        $this->assertStringNotContainsStringIgnoringCase(substr(self::PAYMENT_TOKEN, 4), implode("\n", $messages));
+    }
+
+    /**
+     * A query writes one log line, with the path only: the query string is never logged, on
+     * success and on failure.
+     *
+     * @test
+     * @dataProvider responseStatuses
+     */
+    public function queryLogLineNamesThePathOnly(int $status)
+    {
+        $apiClient = new ApiClient(new CheckoutConfiguration(
+            $this->createMock(SdkCredentialsInterface::class),
+            Environment::sandbox(),
+            $this->httpClient([new Response($status, [], "{}")]),
+            $this->logger()
+        ));
+        $filter = new class extends \Checkout\Common\AbstractQueryFilter {
+            public $reference = "zqpay-ref";
+        };
+
+        try {
+            $apiClient->query("payments", $filter, new SdkAuthorization(PlatformType::$default, self::SECRET_KEY));
+        } catch (CheckoutApiException $e) {
+            // The failure itself is checked elsewhere; this test reads the log lines.
+        }
+
+        $records = $this->logs->getRecords();
+        $this->assertSame("GET payments", $records[0]["message"]);
+        $this->assertCount($status === 200 ? 1 : 2, $records);
+        foreach ($records as $record) {
+            $this->assertStringNotContainsString("zqpay", $record["message"]);
+        }
+    }
+
+    public static function responseStatuses()
+    {
+        return ["success" => [200], "failure" => [401]];
+    }
+
+    public static function pathsWithAToken()
+    {
+        $token = self::PAYMENT_TOKEN;
+        $paths = [
+            "plain" => "tokens/$token/metadata",
+            "upper case" => "tokens/" . strtoupper($token) . "/metadata",
+            "encoded space before" => "tokens/%20$token",
+            "format character before" => "tokens/\u{202E}$token",
+            "encoded format character before" => "tokens/%E2%80%AE$token",
+            "encoded first letter" => "tokens/%74" . substr($token, 1),
+            "double encoded first letter" => "tokens/%2574" . substr($token, 1),
+            "prefix" => "tokens/x-$token",
+            "backslash" => "tokens\\$token",
+            "query" => "tokens?token=$token",
+            "full-width prefix" => "tokens/\u{FF54}\u{FF4F}\u{FF4B}_" . substr($token, 4),
+        ];
+        $cases = [];
+        foreach (["get", "post", "put", "patch", "delete", "query", "submitFile", "submitFileFilesApi"] as $entry) {
+            foreach ($paths as $name => $path) {
+                foreach ([200, 401] as $status) {
+                    $cases["$entry, $name, $status"] = [$entry, $path, $status];
+                }
+            }
+        }
+        return $cases;
+    }
+
+    public static function paymentDataCalls()
+    {
+        $cases = [];
+        foreach (PaymentDataTypes::parameters() as $id => list($method, $parameter)) {
+            if (!is_subclass_of(explode("::", $method)[0], "Checkout\\Client")) {
+                continue;
+            }
+            $failures = $method === TokensClient::class . "::requestCardToken"
+                ? array_merge([self::REFUSED], array_keys(self::apiFailures()))
+                : [self::REFUSED, "status 401", "unreachable"];
+            foreach ($failures as $failure) {
+                $cases[$id . ", " . $failure] = [$method, $parameter, $failure];
+            }
+        }
+        return $cases;
+    }
+
+    /**
+     * @param string $failure REFUSED for credentials that refuse inside the call, as the SDK
+     *     credentials do, so the client's frames are in the trace; anything else for credentials
+     *     that give a secret key
+     */
+    private function credentialsFor(string $failure)
+    {
+        $credentials = $this->createMock(SdkCredentialsInterface::class);
+        if ($failure === self::REFUSED) {
+            $credentials->method("getAuthorization")->willReturnCallback(function ($authorizationType) {
+                throw CheckoutAuthorizationException::invalidAuthorization($authorizationType);
+            });
+        } else {
+            $credentials->method("getAuthorization")
+                ->willReturn(new SdkAuthorization(PlatformType::$default, self::SECRET_KEY));
+        }
+        return $credentials;
+    }
+
+    /**
+     * @param string $class a Client subclass
+     * @return object an instance of $class on a sandbox configuration that answers from $queue
+     */
+    private function client(string $class, $credentials, array $queue)
+    {
+        $configuration = new CheckoutConfiguration(
+            $credentials,
+            Environment::sandbox(),
+            $this->httpClient($queue),
+            $this->logger()
+        );
+        $apiClient = new ApiClient($configuration);
+        $constructorArguments = [];
+        foreach ((new ReflectionMethod($class, "__construct"))->getParameters() as $constructorParameter) {
+            $isApiClient = $constructorParameter->getType()->getName() === ApiClient::class;
+            $constructorArguments[] = $isApiClient ? $apiClient : $configuration;
+        }
+        return new $class(...$constructorArguments);
+    }
+
+    private function callWithPaymentData(string $method, string $parameter, $credentials, array $queue)
+    {
+        list($class, $name) = explode("::", $method);
+        $client = $this->client($class, $credentials, $queue);
+        $arguments = [];
+        foreach ((new ReflectionMethod($class, $name))->getParameters() as $argument) {
+            $type = $argument->getType();
+            if ($argument->getName() === $parameter) {
+                $arguments[] = PaymentDataTypes::sample($type->getName(), self::PAYMENT_DATA);
+            } elseif ($argument->isDefaultValueAvailable()) {
+                $arguments[] = $argument->getDefaultValue();
+            } elseif ($type !== null && !$type->isBuiltin()) {
+                $arguments[] = (new ReflectionClass($type->getName()))->newInstance();
+            } else {
+                $arguments[] = "id_123";
+            }
+        }
+        $client->$name(...$arguments);
+    }
+
+
+
+
+
+
+
+
+
+
+
+    /**
      * @return ReflectionMethod[] every method declared in lib/
      */
     private function libraryMethods()
     {
         $methods = [];
-        foreach ($this->libraryClasses() as $reflection) {
+        foreach (PaymentDataTypes::libraryClasses() as $reflection) {
             foreach ($reflection->getMethods() as $method) {
                 if ($method->getDeclaringClass()->getName() === $reflection->getName()) {
                     $methods[] = $method;
@@ -1122,31 +1823,6 @@ class ErrorHandlingTest extends MockeryTestCase
         return $methods;
     }
 
-    /**
-     * @return ReflectionClass[] every class, interface, trait and enum declared in lib/
-     */
-    private function libraryClasses()
-    {
-        $root = realpath(__DIR__ . "/../../../lib");
-        $classes = [];
-        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root));
-        foreach ($files as $file) {
-            if ($file->getExtension() !== "php") {
-                continue;
-            }
-            $source = file_get_contents($file->getPathname());
-            if (!preg_match('/^namespace\s+([^;]+);/m', $source, $namespace)
-                || !preg_match(
-                    '/^(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)/m',
-                    $source,
-                    $class
-                )) {
-                continue;
-            }
-            $classes[] = new ReflectionClass($namespace[1] . "\\" . $class[1]);
-        }
-        return $classes;
-    }
 
     public static function apiFailures()
     {

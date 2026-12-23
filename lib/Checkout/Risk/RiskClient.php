@@ -29,6 +29,7 @@ class RiskClient extends Client
      * @throws CheckoutApiException
      */
     public function requestPreAuthenticationRiskScan(
+        #[\SensitiveParameter]
         PreAuthenticationAssessmentRequest $preAuthenticationAssessmentRequest
     ) {
         return $this->apiClient->post(
@@ -43,8 +44,10 @@ class RiskClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestPreCaptureRiskScan(PreCaptureAssessmentRequest $preCaptureAssessmentRequest)
-    {
+    public function requestPreCaptureRiskScan(
+        #[\SensitiveParameter]
+        PreCaptureAssessmentRequest $preCaptureAssessmentRequest
+    ) {
         return $this->apiClient->post(self::PRE_CAPTURE_PATH, $preCaptureAssessmentRequest, $this->sdkAuthorization());
     }
 }

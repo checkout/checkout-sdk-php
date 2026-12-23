@@ -43,8 +43,10 @@ abstract class Client
      * @param mixed ...$parts
      * @return string
      */
-    protected function buildPath(...$parts)
-    {
+    protected function buildPath(
+        #[\SensitiveParameter]
+        ...$parts
+    ) {
         return join("/", $parts);
     }
 
@@ -57,8 +59,10 @@ abstract class Client
      * @throws CheckoutArgumentException if the value is not a string or an integer, is empty, "." or "..",
      *     is not valid UTF-8, or contains "/", "\" or an ASCII control character
      */
-    protected function encodePathSegment($segment)
-    {
+    protected function encodePathSegment(
+        #[\SensitiveParameter]
+        $segment
+    ) {
         if (is_int($segment)) {
             $segment = (string)$segment;
         }

@@ -21,8 +21,10 @@ class SourcesClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createSepaSource(SepaSourceRequest $sepaSourceRequest)
-    {
+    public function createSepaSource(
+        #[\SensitiveParameter]
+        SepaSourceRequest $sepaSourceRequest
+    ) {
         return $this->apiClient->post("sources", $sepaSourceRequest, $this->sdkAuthorization());
     }
 

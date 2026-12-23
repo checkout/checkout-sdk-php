@@ -23,8 +23,10 @@ class InstrumentsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function create(CreateInstrumentRequest $createInstrumentRequest): array
-    {
+    public function create(
+        #[\SensitiveParameter]
+        CreateInstrumentRequest $createInstrumentRequest
+    ): array {
         return $this->apiClient->post(self::INSTRUMENTS_PATH, $createInstrumentRequest, $this->sdkAuthorization());
     }
 

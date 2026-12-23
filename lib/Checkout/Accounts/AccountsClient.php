@@ -138,8 +138,11 @@ class AccountsClient extends Client
      * @throws CheckoutArgumentException
      * @deprecated Use {@link createBankPaymentInstrument} instead
      */
-    public function createPaymentInstrument($entityId, AccountsPaymentInstrument $accountsPaymentInstrument)
-    {
+    public function createPaymentInstrument(
+        $entityId,
+        #[\SensitiveParameter]
+        AccountsPaymentInstrument $accountsPaymentInstrument
+    ) {
         return $this->apiClient->post(
             $this->buildPath(
                 self::ACCOUNTS_PATH,
@@ -159,8 +162,11 @@ class AccountsClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function createBankPaymentInstrument($entityId, PaymentInstrumentRequest $instrumentRequest)
-    {
+    public function createBankPaymentInstrument(
+        $entityId,
+        #[\SensitiveParameter]
+        PaymentInstrumentRequest $instrumentRequest
+    ) {
         return $this->apiClient->post(
             $this->buildPath(
                 self::ACCOUNTS_PATH,

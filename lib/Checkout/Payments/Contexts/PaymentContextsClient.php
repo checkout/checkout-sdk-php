@@ -24,8 +24,10 @@ class PaymentContextsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createPaymentContexts(PaymentContextsRequest $paymentContextsRequest)
-    {
+    public function createPaymentContexts(
+        #[\SensitiveParameter]
+        PaymentContextsRequest $paymentContextsRequest
+    ) {
         return $this->apiClient->post(self::PAYMENT_CONTEXTS, $paymentContextsRequest, $this->sdkAuthorization());
     }
 

@@ -11,8 +11,10 @@ use Checkout\SdkCredentialsInterface;
 class CheckoutStaticKeysPreviousSdkBuilder extends AbstractStaticKeysCheckoutSdkBuilder
 {
 
-    const PUBLIC_KEY_PATTERN = "/^pk_(test_)?(\\w{8})-(\\w{4})-(\\w{4})-(\\w{4})-(\\w{12})$/";
-    const SECRET_KEY_PATTERN = "/^sk_(test_)?(\\w{8})-(\\w{4})-(\\w{4})-(\\w{4})-(\\w{12})$/";
+    const PUBLIC_KEY_PATTERN = "/^pk_(test_)?([A-Za-z0-9_]{8})-([A-Za-z0-9_]{4})-"
+        . "([A-Za-z0-9_]{4})-([A-Za-z0-9_]{4})-([A-Za-z0-9_]{12})$/D";
+    const SECRET_KEY_PATTERN = "/^sk_(test_)?([A-Za-z0-9_]{8})-([A-Za-z0-9_]{4})-"
+        . "([A-Za-z0-9_]{4})-([A-Za-z0-9_]{4})-([A-Za-z0-9_]{12})$/D";
 
     /**
      * The Previous (ABC) platform predates merchant-specific subdomains, so it is exempt from
@@ -26,7 +28,8 @@ class CheckoutStaticKeysPreviousSdkBuilder extends AbstractStaticKeysCheckoutSdk
     }
 
     /**
-     * @param string $publicKey
+     * @param string|object|null $publicKey the public key, a string or an object with __toString; empty for
+     *     none. Checked when the SDK is built, read once
      * @return $this
      */
     public function publicKey($publicKey)
@@ -36,7 +39,8 @@ class CheckoutStaticKeysPreviousSdkBuilder extends AbstractStaticKeysCheckoutSdk
     }
 
     /**
-     * @param string $secretKey
+     * @param string|object $secretKey the secret key, a string or an object with __toString. Checked when
+     *     the SDK is built, read once
      * @return $this
      */
     public function secretKey(
@@ -62,8 +66,9 @@ class CheckoutStaticKeysPreviousSdkBuilder extends AbstractStaticKeysCheckoutSdk
     public function build()
     {
         $this->validateEnvironmentSettings();
-        $this->validatePublicKey($this->publicKey, self::PUBLIC_KEY_PATTERN);
-        $this->validateSecretKey($this->secretKey, self::SECRET_KEY_PATTERN);
+        // The checked text replaces the value given, so the credentials hold exactly what was checked.
+        $this->publicKey = $this->validatePublicKey($this->publicKey, self::PUBLIC_KEY_PATTERN);
+        $this->secretKey = $this->validateSecretKey($this->secretKey, self::SECRET_KEY_PATTERN);
         $configuration = new CheckoutConfiguration(
             $this->getSdkCredentials(),
             $this->environment,

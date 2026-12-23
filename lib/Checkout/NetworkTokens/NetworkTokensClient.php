@@ -34,8 +34,10 @@ class NetworkTokensClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function provisionNetworkToken(ProvisionNetworkTokenRequest $provisionNetworkTokenRequest): array
-    {
+    public function provisionNetworkToken(
+        #[\SensitiveParameter]
+        ProvisionNetworkTokenRequest $provisionNetworkTokenRequest
+    ): array {
         return $this->apiClient->post(
             self::NETWORK_TOKENS_PATH,
             $provisionNetworkTokenRequest,

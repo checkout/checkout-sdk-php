@@ -24,8 +24,10 @@ class StandaloneAccountUpdaterClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function getUpdatedCardCredentials(GetUpdatedCardCredentialsRequest $getUpdatedCardCredentialsRequest) : array
-    {
+    public function getUpdatedCardCredentials(
+        #[\SensitiveParameter]
+        GetUpdatedCardCredentialsRequest $getUpdatedCardCredentialsRequest
+    ): array {
         return $this->apiClient->post(
             $this->buildPath(self::ACCOUNT_UPDATER_PATH, self::CARDS_PATH),
             $getUpdatedCardCredentialsRequest,

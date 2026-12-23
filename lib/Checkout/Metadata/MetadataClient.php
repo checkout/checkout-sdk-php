@@ -21,8 +21,10 @@ class MetadataClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestCardMetadata(CardMetadataRequest $cardMetadataRequest)
-    {
+    public function requestCardMetadata(
+        #[\SensitiveParameter]
+        CardMetadataRequest $cardMetadataRequest
+    ) {
         return $this->apiClient->post(
             "metadata/card",
             $cardMetadataRequest,

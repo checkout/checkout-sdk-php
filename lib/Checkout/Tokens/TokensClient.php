@@ -23,8 +23,10 @@ class TokensClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestCardToken(CardTokenRequest $cardTokenRequest)
-    {
+    public function requestCardToken(
+        #[\SensitiveParameter]
+        CardTokenRequest $cardTokenRequest
+    ) {
         return $this->apiClient->post(self::TOKENS_PATH, $cardTokenRequest, $this->sdkAuthorization());
     }
 
@@ -33,8 +35,10 @@ class TokensClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestWalletToken(WalletTokenRequest $walletTokenRequest)
-    {
+    public function requestWalletToken(
+        #[\SensitiveParameter]
+        WalletTokenRequest $walletTokenRequest
+    ) {
         return $this->apiClient->post(self::TOKENS_PATH, $walletTokenRequest, $this->sdkAuthorization());
     }
 
@@ -46,8 +50,10 @@ class TokensClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function getTokenMetadata($tokenId)
-    {
+    public function getTokenMetadata(
+        #[\SensitiveParameter]
+        $tokenId
+    ) {
         return $this->apiClient->get(
             $this->buildPath(self::TOKENS_PATH, $this->encodePathSegment($tokenId), "metadata"),
             $this->sdkSpecificAuthorization(AuthorizationType::$secretKeyOrOAuth)

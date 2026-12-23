@@ -42,8 +42,10 @@ class HostedPaymentsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function createHostedPaymentsPageSession(HostedPaymentsSessionRequest $hostedPaymentRequest): array
-    {
+    public function createHostedPaymentsPageSession(
+        #[\SensitiveParameter]
+        HostedPaymentsSessionRequest $hostedPaymentRequest
+    ): array {
         return $this->apiClient->post(self::HOSTED_PAYMENTS, $hostedPaymentRequest, $this->sdkAuthorization());
     }
 

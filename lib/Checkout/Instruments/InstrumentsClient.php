@@ -28,8 +28,10 @@ class InstrumentsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function create(CreateInstrumentRequest $createInstrumentRequest): array
-    {
+    public function create(
+        #[\SensitiveParameter]
+        CreateInstrumentRequest $createInstrumentRequest
+    ): array {
         return $this->apiClient->post(self::INSTRUMENTS_PATH, $createInstrumentRequest, $this->sdkAuthorization());
     }
 
@@ -54,8 +56,11 @@ class InstrumentsClient extends Client
      * @throws CheckoutApiException
      * @throws CheckoutArgumentException
      */
-    public function update($instrumentId, UpdateInstrumentRequest $updateInstrumentRequest): array
-    {
+    public function update(
+        $instrumentId,
+        #[\SensitiveParameter]
+        UpdateInstrumentRequest $updateInstrumentRequest
+    ): array {
         return $this->apiClient->patch($this->buildPath(
             self::INSTRUMENTS_PATH,
             $this->encodePathSegment($instrumentId)

@@ -27,8 +27,11 @@ class PaymentsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestPayment(PaymentRequest $paymentRequest, ?string $idempotencyKey = null): array
-    {
+    public function requestPayment(
+        #[\SensitiveParameter]
+        PaymentRequest $paymentRequest,
+        ?string $idempotencyKey = null
+    ): array {
         return $this->apiClient->post(self::PAYMENTS_PATH, $paymentRequest, $this->sdkAuthorization(), $idempotencyKey);
     }
 
@@ -38,8 +41,11 @@ class PaymentsClient extends Client
      * @return array
      * @throws CheckoutApiException
      */
-    public function requestPayout(PayoutRequest $payoutRequest, ?string $idempotencyKey = null): array
-    {
+    public function requestPayout(
+        #[\SensitiveParameter]
+        PayoutRequest $payoutRequest,
+        ?string $idempotencyKey = null
+    ): array {
         return $this->apiClient->post(self::PAYMENTS_PATH, $payoutRequest, $this->sdkAuthorization(), $idempotencyKey);
     }
 
@@ -52,6 +58,7 @@ class PaymentsClient extends Client
      * @throws CheckoutApiException
      */
     public function requestUnreferencedRefund(
+        #[\SensitiveParameter]
         UnreferencedRefundRequest $unreferencedRefundRequest,
         ?string $idempotencyKey = null
     ): array {
@@ -116,6 +123,7 @@ class PaymentsClient extends Client
      */
     public function capturePayment(
         string $paymentId,
+        #[\SensitiveParameter]
         ?CaptureRequest $captureRequest = null,
         ?string $idempotencyKey = null
     ): array {
@@ -141,6 +149,7 @@ class PaymentsClient extends Client
      */
     public function refundPayment(
         string $paymentId,
+        #[\SensitiveParameter]
         ?RefundRequest $refundRequest = null,
         ?string $idempotencyKey = null
     ): array {

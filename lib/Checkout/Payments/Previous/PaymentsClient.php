@@ -34,6 +34,7 @@ class PaymentsClient extends Client
      * @throws CheckoutApiException
      */
     public function requestPayment(
+        #[\SensitiveParameter]
         PaymentRequest $paymentRequest,
         ?string $idempotencyKey = null
     ): array {
@@ -52,6 +53,7 @@ class PaymentsClient extends Client
      * @throws CheckoutApiException
      */
     public function requestPayout(
+        #[\SensitiveParameter]
         PayoutRequest $payoutRequest,
         ?string $idempotencyKey = null
     ): array {
@@ -138,6 +140,7 @@ class PaymentsClient extends Client
      */
     public function refundPayment(
         string $paymentId,
+        #[\SensitiveParameter]
         ?RefundRequest $refundRequest = null,
         ?string $idempotencyKey = null
     ): array {

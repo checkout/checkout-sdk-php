@@ -32,6 +32,7 @@ class AgenticCommerceClient extends Client
      * @throws CheckoutApiException
      */
     public function createDelegatedPaymentToken(
+        #[\SensitiveParameter]
         DelegatedPaymentRequest $request,
         #[\SensitiveParameter]
         DelegatedPaymentHeaders $integrityHeaders,

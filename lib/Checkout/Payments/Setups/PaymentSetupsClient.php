@@ -26,6 +26,7 @@ class PaymentSetupsClient extends Client
      * @throws CheckoutApiException
      */
     public function createPaymentSetup(
+        #[\SensitiveParameter]
         PaymentSetupRequest $paymentSetupRequest
     ): array {
         return $this->apiClient->post(
@@ -44,6 +45,7 @@ class PaymentSetupsClient extends Client
      */
     public function updatePaymentSetup(
         string $paymentSetupId,
+        #[\SensitiveParameter]
         PaymentSetupRequest $paymentSetupRequest
     ): array {
         return $this->apiClient->put(
